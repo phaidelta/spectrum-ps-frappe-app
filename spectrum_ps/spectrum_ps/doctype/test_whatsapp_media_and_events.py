@@ -263,7 +263,8 @@ class TestMediaLinks(IntegrationTestCase):
 
 class TestEventNotifications(IntegrationTestCase):
 	def test_invoice_message_goes_to_the_customer_id(self):
-		doc = frappe._dict(
+		# SimpleNamespace, since a frappe._dict's `items` is the dict method
+		doc = SimpleNamespace(
 			name="ACC-SINV-0001",
 			customer="CUST-0001",
 			items=[frappe._dict(sales_order=None), frappe._dict(sales_order="TKT-0001")],
