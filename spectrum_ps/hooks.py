@@ -156,6 +156,10 @@ after_migrate = "spectrum_ps.setup.after_migrate"
 # 	}
 # }
 
+override_doctype_class = {
+	"Email Queue": "spectrum_ps.overrides.email_queue.SpectrumEmailQueue",
+}
+
 doc_events = {
 	"Customer": {
 		"after_insert": "spectrum_ps.spectrum_ps.doc_events.customer.create_customer_bot",
