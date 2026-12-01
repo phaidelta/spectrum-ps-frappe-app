@@ -21,19 +21,27 @@ from spectrum_ps.config.logic_config import (
 from spectrum_ps.context_managers import as_user
 from spectrum_ps.messaging import get_sales_order_parties, get_sales_order_realtors, set_active_sales_order
 from spectrum_ps.spectrum_ps.doc_events.customer import create_customer_bot
-from spectrum_ps.utils import enqueue_outbound_sales_order_whatsapp_template
+from spectrum_ps.utils import enqueue_outbound_sales_order_whatsapp_template, post_ticket_system_message
 
 
 def _get_customer_name(customer: str):
 	return frappe.db.get_value("Customer", customer, "customer_name") or customer
 
 
-def _enqueue_template_to_parties(doc, template_id: str, message_id: str, content_variables: dict):
+def _enqueue_template_to_parties(
+	doc,
+	template_id: str,
+	message_id: str,
+	content_variables: dict,
+	event_label: str | None = None,
+):
 	"""Queue a WhatsApp template to the Sales Order's customer and each linked realtor.
 
-	`customer_name` in the template variables is filled in per recipient.
+	`customer_name` in the template variables is filled in per recipient. With `event_label`, a System
+	message in the ticket channel notes who is being sent that notification.
 	"""
-	for party in get_sales_order_parties(doc):
+	parties = get_sales_order_parties(doc)
+	for party in parties:
 		enqueue_outbound_sales_order_whatsapp_template(
 			doc.name,
 			party,
@@ -41,6 +49,24 @@ def _enqueue_template_to_parties(doc, template_id: str, message_id: str, content
 			message_id=message_id,
 			content_variables={**content_variables, "customer_name": _get_customer_name(party)},
 		)
+
+	if event_label and parties:
+		post_whatsapp_notification_note(doc, event_label, parties)
+
+
+def post_whatsapp_notification_note(doc, event_label: str, parties: list[str]):
+	"""System message in the ticket channel: which WhatsApp notification went to whom."""
+	recipients = ", ".join(
+		"{0} ({1})".format(
+			_get_customer_name(party), _("Customer") if party == doc.customer else _("Realtor")
+		)
+		for party in parties
+	)
+	post_ticket_system_message(
+		doc.name,
+		_('WhatsApp notification "{0}" sent to {1}.').format(event_label, recipients),
+		event="whatsapp_notification",
+	)
 
 
 def handle_completed(doc):
@@ -51,6 +77,7 @@ def handle_completed(doc):
 		template_id=TEMPLATE_ORDER_COMPLETE,
 		message_id=f"{doc.name}-Sale-Order-Completion-Message",
 		content_variables={"order_id": doc.name},
+		event_label=_("Ticket completed"),
 	)
 
 
@@ -95,7 +122,8 @@ def handle_accepted(doc):
 		frappe.log(f"Sales Order `{doc.name}` accepted but has no assignee; skipping customer message")
 		return
 
-	technician = assigness[0]
+	# The most recent assignee is the one accepting, e.g. after the first technician rejected
+	technician = assigness[-1]
 	technician_name = frappe.db.get_value("User", technician, "full_name") or technician
 
 	frappe.log(f"Sending Technician-assigned message to customer and realtors for {doc.name}..")
@@ -103,11 +131,13 @@ def handle_accepted(doc):
 	_enqueue_template_to_parties(
 		doc,
 		template_id=TEMPLATE_TECHNICIAN_ASSIGNMENT_ACCEPTED,
-		message_id=f"{doc.name}-Sale-Order-Assignment-Message",
+		# Per technician, so a reassigned technician accepting is announced too
+		message_id=f"{doc.name}-Sale-Order-Assignment-Message-{technician}",
 		content_variables={
 			"technician_name": technician_name,
 			"order_id": doc.name,
 		},
+		event_label=_("Technician {0} accepted").format(technician_name),
 	)
 
 
@@ -330,6 +360,7 @@ def handle_sales_order_create(doc, method=None):
 			"order_id": doc.name,
 			"company_name": "Spectrum PS",
 		},
+		event_label=_("Ticket received"),
 	)
 
 
