@@ -169,7 +169,11 @@ doc_events = {
 	"Sales Order": {
 		"after_insert": "spectrum_ps.spectrum_ps.doc_events.sales_order.handle_sales_order_create",
 		# "on_trash": "spectrum_ps.spectrum_ps.doc_events.sales_order.handle_sales_order_remove",
-		"on_update": "spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order",
+		"on_update": [
+			"spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order",
+			"spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
+		],
+		"on_update_after_submit": "spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
 		"before_validate": "spectrum_ps.spectrum_ps.doc_events.sales_order.before_validate",
 	},
 	"User": {"on_update": "spectrum_ps.spectrum_ps.doc_events.user.check_and_add_role"},

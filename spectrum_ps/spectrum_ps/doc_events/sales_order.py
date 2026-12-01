@@ -13,31 +13,44 @@ from spectrum_ps.config import (
 )
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.config.logic_config import (
+	CUSTOMER_MESSAGE_EXCLUDED_TICKET_STATUSES,
 	INACTIVE_TICKET_STATUSES,
 	KEEP_ACTIVE_TICKET_AS_ACTIVE_ON_NEW_TICKET,
 	TECHNICIAN_INACTIVE_TICKET_STATES,
 )
 from spectrum_ps.context_managers import as_user
+from spectrum_ps.messaging import get_sales_order_parties, get_sales_order_realtors, set_active_sales_order
 from spectrum_ps.spectrum_ps.doc_events.customer import create_customer_bot
 from spectrum_ps.utils import enqueue_outbound_sales_order_whatsapp_template
 
 
-def _get_customer_name(doc):
-	return frappe.db.get_value("Customer", doc.customer, "customer_name") or doc.customer
+def _get_customer_name(customer: str):
+	return frappe.db.get_value("Customer", customer, "customer_name") or customer
+
+
+def _enqueue_template_to_parties(doc, template_id: str, message_id: str, content_variables: dict):
+	"""Queue a WhatsApp template to the Sales Order's customer and each linked realtor.
+
+	`customer_name` in the template variables is filled in per recipient.
+	"""
+	for party in get_sales_order_parties(doc):
+		enqueue_outbound_sales_order_whatsapp_template(
+			doc.name,
+			party,
+			template_id=template_id,
+			message_id=message_id,
+			content_variables={**content_variables, "customer_name": _get_customer_name(party)},
+		)
 
 
 def handle_completed(doc):
-	frappe.log(f"Sending Completion message to customer for {doc.name}..")
+	frappe.log(f"Sending Completion message to customer and realtors for {doc.name}..")
 
-	enqueue_outbound_sales_order_whatsapp_template(
+	_enqueue_template_to_parties(
 		doc,
-		doc.customer,
 		template_id=TEMPLATE_ORDER_COMPLETE,
 		message_id=f"{doc.name}-Sale-Order-Completion-Message",
-		content_variables={
-			"customer_name": _get_customer_name(doc),
-			"order_id": doc.name,
-		},
+		content_variables={"order_id": doc.name},
 	)
 
 
@@ -85,15 +98,13 @@ def handle_accepted(doc):
 	technician = assigness[0]
 	technician_name = frappe.db.get_value("User", technician, "full_name") or technician
 
-	frappe.log(f"Sending Technician-assigned message to customer for {doc.name}..")
+	frappe.log(f"Sending Technician-assigned message to customer and realtors for {doc.name}..")
 
-	enqueue_outbound_sales_order_whatsapp_template(
+	_enqueue_template_to_parties(
 		doc,
-		doc.customer,
 		template_id=TEMPLATE_TECHNICIAN_ASSIGNMENT_ACCEPTED,
 		message_id=f"{doc.name}-Sale-Order-Assignment-Message",
 		content_variables={
-			"customer_name": _get_customer_name(doc),
 			"technician_name": technician_name,
 			"order_id": doc.name,
 		},
@@ -143,6 +154,64 @@ def ensure_customer_has_bot(customer):
 		# )
 
 	return customer.custom_raven_bot
+
+
+def add_customer_bot_to_channel(customer, channel_id: str) -> str:
+	"""Make sure the customer (or realtor) has a Raven Bot and that it is a member of the channel."""
+
+	with as_user(SYSTEM_MANAGER_USER):
+		bot = ensure_customer_has_bot(customer)
+
+	bot_user = frappe.get_doc("Raven Bot", bot)
+	with as_user(SYSTEM_MANAGER_USER):
+		bot_add_to_channel(bot_user, channel_id)
+
+	frappe.log(f"Raven Bot `{bot}` of Customer `{customer.name}` is in Channel `{channel_id}`")
+	return bot
+
+
+def remove_customer_bot_from_channel(customer_name: str, channel_id: str):
+	"""Remove a customer's (or realtor's) Raven Bot from the channel, if it is a member."""
+
+	bot = frappe.db.get_value("Customer", customer_name, "custom_raven_bot")
+	raven_user = frappe.db.get_value("Raven Bot", bot, "raven_user") if bot else None
+	if not raven_user:
+		return
+
+	members = frappe.get_all(
+		"Raven Channel Member",
+		filters={"channel_id": channel_id, "user_id": raven_user},
+		pluck="name",
+	)
+	with as_user(SYSTEM_MANAGER_USER):
+		for member in members:
+			frappe.delete_doc("Raven Channel Member", member, ignore_permissions=True)
+
+	if members:
+		frappe.log(f"Removed Raven Bot `{bot}` of Customer `{customer_name}` from Channel `{channel_id}`")
+
+
+def _update_active_sales_order_on_new_ticket(customer, sales_order_name: str):
+	"""A new ticket becomes the party's active one, unless their current active ticket should be kept."""
+
+	active_sales_order = customer.custom_active_sales_order
+	if active_sales_order and active_sales_order != sales_order_name:
+		active_order = frappe.db.get_value(
+			"Sales Order",
+			active_sales_order,
+			["docstatus", "custom_ticket_status"],
+			as_dict=True,
+		)
+		if (
+			active_order
+			and active_order.docstatus != 2
+			and active_order.custom_ticket_status not in INACTIVE_TICKET_STATUSES
+			and KEEP_ACTIVE_TICKET_AS_ACTIVE_ON_NEW_TICKET
+		):
+			frappe.log(f"Keeping active Sales Order `{active_sales_order}` for Customer `{customer.name}`")
+			return
+
+	set_active_sales_order(customer, sales_order_name)
 
 
 def handle_sales_order_create(doc, method=None):
@@ -243,60 +312,24 @@ def handle_sales_order_create(doc, method=None):
 			_("Sales Order {0} must have a Customer before creating its Raven Channel.").format(doc.name)
 		)
 
-	frappe.log(f"Looking up Customer `{doc.customer}` for Sales Order `{doc.name}`")
-	customer = frappe.get_cached_doc("Customer", doc.customer)
+	# The customer and every linked realtor talk in this channel through their own Raven Bot
+	for party in get_sales_order_parties(doc):
+		frappe.log(f"Looking up Customer `{party}` for Sales Order `{doc.name}`")
+		party_doc = frappe.get_doc("Customer", party)
 
-	active_sales_order = customer.custom_active_sales_order
-	if active_sales_order and active_sales_order != doc.name:
-		active_order = frappe.db.get_value(
-			"Sales Order",
-			active_sales_order,
-			["docstatus", "custom_ticket_status"],
-			as_dict=True,
-		)
-		if (
-			active_order
-			and active_order.docstatus != 2
-			and active_order.custom_ticket_status not in INACTIVE_TICKET_STATUSES
-			and KEEP_ACTIVE_TICKET_AS_ACTIVE_ON_NEW_TICKET
-		):
-			frappe.log(f"Keeping active Sales Order `{active_sales_order}` for Customer `{customer.name}`")
-		else:
-			customer.custom_active_sales_order = doc.name
-			with as_user(SYSTEM_MANAGER_USER):
-				customer.save(ignore_permissions=True)
-	elif not active_sales_order:
-		customer.custom_active_sales_order = doc.name
-		with as_user(SYSTEM_MANAGER_USER):
-			customer.save(ignore_permissions=True)
+		_update_active_sales_order_on_new_ticket(party_doc, doc.name)
+		add_customer_bot_to_channel(party_doc, raven_channel.name)
 
-	# Get Raven Bot associated with the customer
-	with as_user(SYSTEM_MANAGER_USER):
-		bot = ensure_customer_has_bot(customer)
-
-	frappe.log(f"Adding Raven Bot `{bot}` to Channel `{raven_channel.name}`")
-	bot_user = frappe.get_cached_doc("Raven Bot", bot)
-	with as_user(SYSTEM_MANAGER_USER):
-		bot_add_to_channel(bot_user, raven_channel.name)
-
-	frappe.log(f"Added Raven Bot `{bot_user.name}` to Channel `{raven_channel.name}`")
-
-	# TODO: Add Realtor's bot
-
-	# Send WhatsApp message to the customer for onboarding
-	template_params = {
-		"customer_name": customer.customer_name,
-		"order_id": doc.name,
-		"company_name": "Spectrum PS",
-	}
-
-	frappe.log("Sending welcome message to customer...")
-	enqueue_outbound_sales_order_whatsapp_template(
-		doc.name,
-		doc.customer,
-		message_id=f"{doc.name}-welcome-message",
+	# Send WhatsApp message to the customer and realtors for onboarding
+	frappe.log("Sending welcome message to customer and realtors...")
+	_enqueue_template_to_parties(
+		doc,
 		template_id=TEMPLATE_ORDER_GREETINGS,
-		content_variables=template_params,
+		message_id=f"{doc.name}-welcome-message",
+		content_variables={
+			"order_id": doc.name,
+			"company_name": "Spectrum PS",
+		},
 	)
 
 
@@ -401,3 +434,41 @@ def update_sales_order(doc, method=None):
 
 	elif new_status == "Accepted":
 		handle_accepted(doc)
+
+
+def sync_sales_order_realtors(doc, method=None):
+	"""Sales Order saved: keep realtor bots in the ticket channel in line with the linked realtors.
+
+	New Sales Orders are handled by `handle_sales_order_create`.
+	"""
+
+	before = doc.get_doc_before_save()
+	if not before:
+		return
+
+	old_realtors = set(get_sales_order_realtors(before))
+	new_realtors = get_sales_order_realtors(doc)
+	added = [realtor for realtor in new_realtors if realtor not in old_realtors]
+	removed = sorted(old_realtors - set(new_realtors))
+	if not added and not removed:
+		return
+
+	channel_id = doc.get("custom_raven_channel")
+	if not channel_id or not frappe.db.exists("Raven Channel", channel_id):
+		frappe.log(f"Sales Order `{doc.name}` has no Raven Channel; not syncing realtors")
+		return
+
+	ticket_is_active = (
+		doc.docstatus < 2 and doc.get("custom_ticket_status") not in CUSTOMER_MESSAGE_EXCLUDED_TICKET_STATUSES
+	)
+
+	for realtor in added:
+		realtor_doc = frappe.get_doc("Customer", realtor)
+		add_customer_bot_to_channel(realtor_doc, channel_id)
+		if ticket_is_active and not realtor_doc.custom_active_sales_order:
+			set_active_sales_order(realtor_doc, doc.name)
+
+	for realtor in removed:
+		remove_customer_bot_from_channel(realtor, channel_id)
+		if frappe.db.get_value("Customer", realtor, "custom_active_sales_order") == doc.name:
+			set_active_sales_order(frappe.get_doc("Customer", realtor), None)

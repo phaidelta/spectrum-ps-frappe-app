@@ -5,18 +5,31 @@ from spectrum_ps.config.free_form_messages import TICKET_DETAILS_MESSAGE
 from spectrum_ps.utils import get_cached_doc_or_none
 
 from .exceptions import NoActiveSalesOrdersException
-from .messaging import get_active_sales_order_for_customer, get_customer_by_whatsapp
+from .messaging import (
+	get_active_sales_order_for_customer,
+	get_customer_by_whatsapp,
+	get_party_sales_order_names,
+)
 
 
 def get_customer_recent_so(customer):
+	"""The Sales Order a customer (or realtor) is talking about: their active one, else their latest one."""
+	if (active_so := get_active_sales_order_for_customer(customer)) is not None:
+		return frappe.get_doc("Sales Order", active_so.name)
+
+	party_orders = get_party_sales_order_names(customer.name)
+	if not party_orders:
+		return None
+
 	try:
-		return frappe.get_last_doc("Sales Order", {"customer": customer.name})
+		return frappe.get_last_doc("Sales Order", {"name": ["in", party_orders]})
 	except frappe.DoesNotExistError:
 		pass
 
 
 def get_raven_channel_and_sales_order(sender_phone: str):
-	"""Resolve WhatsApp sender -> Customer -> active Sales Order -> Raven Channel."""
+	"""Resolve WhatsApp sender -> Customer (the order's customer or a linked realtor) -> active Sales Order
+	-> Raven Channel."""
 	customer = get_customer_by_whatsapp(sender_phone)
 
 	so = get_active_sales_order_for_customer(customer)
