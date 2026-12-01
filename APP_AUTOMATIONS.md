@@ -196,6 +196,30 @@ Order has no channel, and System Manager users are retained.
 - These handlers catch and log errors rather than raising them to the Raven
   User operation.
 
+## Failed Email Alerts
+
+`extend_doctype_class` adds `spectrum_ps.overrides.email_queue.SpectrumEmailQueue`
+to the core `Email Queue` controller (ahead of it in the MRO), which adds the
+reason to Frappe's "Failed to send email with subject: ..." alert.
+
+- Frappe inserts that Notification Log (type `Alert`, `document_type`
+  `Email Queue`, `document_name` the queue) before it writes status `Error` and
+  the traceback, and it writes them with `frappe.db.set_value`, so no
+  `doc_events` fire. The extension wraps `update_db`, the one call that carries
+  both the new status and the error.
+- When `update_db` sets status `Error` with an `error`, the newest Alert linked
+  to that queue gets ` Error: <message>` appended to its `subject` and `title`
+  in the same transaction. The message is the last traceback line without the
+  exception class (for example `Not allowed to print cancelled documents`),
+  HTML stripped and cut to 300 characters.
+- Frappe's subject text is not matched. Older alerts, alerts of other queues,
+  and retryable failures (status back to `Not Sent`) are left alone, and an
+  alert that already ends with the error is not changed again.
+- The Notification email Frappe sends on insert (when the user has Alert
+  emails on) goes out before the error is added, so it still lacks it.
+- Errors in this step are logged to Error Log and never block Frappe's status
+  write.
+
 ## Installation and Migration
 
 Before any fixtures load, the app widens the core `Notification.subject`
