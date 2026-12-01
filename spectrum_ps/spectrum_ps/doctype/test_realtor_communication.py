@@ -217,7 +217,7 @@ class TestCreateSalesOrderRealtors(IntegrationTestCase):
 		):
 			row = api._get_or_create_realtor(details)
 
-		find.assert_called_once_with("+15550001111")
+		find.assert_called_once_with("+15550001111", "+1 555-000-1111")
 		create.assert_not_called()
 		self.assertEqual(row["link"], "CUST-R")
 		self.assertEqual(frappe.parse_json(row["realtor_information"]), details)
@@ -231,8 +231,41 @@ class TestCreateSalesOrderRealtors(IntegrationTestCase):
 		):
 			row = api._get_or_create_realtor(details)
 
-		create.assert_called_once_with(details, "+15550002222")
+		create.assert_called_once_with(
+			{
+				"customer_name": "New Realtor",
+				"phone": "+1 555-000-2222",
+				"email_id": None,
+				"customer_type": None,
+			},
+			"+15550002222",
+		)
 		self.assertEqual(row["link"], "CUST-NEW")
+
+	def test_fastapi_realtor_shape_is_accepted(self):
+		details = {"realtorName": "Riley", "realtorCell": "+1 555-000-3333", "realtorEmail": "r@example.com"}
+
+		with (
+			patch.object(api, "_find_customer_by_phone", return_value=None),
+			patch.object(api, "_create_customer_with_contact", return_value="CUST-RILEY") as create,
+		):
+			row = api._get_or_create_realtor(details)
+
+		create.assert_called_once_with(
+			{
+				"customer_name": "Riley",
+				"phone": "+1 555-000-3333",
+				"email_id": "r@example.com",
+				"customer_type": None,
+			},
+			"+15550003333",
+		)
+		self.assertEqual(row["link"], "CUST-RILEY")
+		self.assertEqual(frappe.parse_json(row["realtor_information"]), details)
+
+	def test_invalid_realtor_phone_is_a_validation_error(self):
+		with self.assertRaises(frappe.ValidationError):
+			api._get_or_create_realtor({"realtorName": "Riley", "realtorCell": "abc"})
 
 	def test_unknown_realtor_name_is_rejected(self):
 		with (
@@ -240,3 +273,61 @@ class TestCreateSalesOrderRealtors(IntegrationTestCase):
 			self.assertRaises(frappe.ValidationError),
 		):
 			api._get_or_create_realtor("NOPE")
+
+
+class TestCreateCustomer(IntegrationTestCase):
+	def _create(self, details, primary_contact):
+		inserted = []
+
+		def get_doc(data):
+			inserted.append(data)
+			doc = MagicMock()
+			doc.insert.return_value = doc
+			doc.name = "CUST-NEW"
+			return doc
+
+		with (
+			patch.object(api.frappe, "get_doc", side_effect=get_doc),
+			patch.object(api.frappe.db, "get_value", return_value=primary_contact),
+		):
+			name = api._create_customer_with_contact(details, "+15550004444")
+
+		self.assertEqual(name, "CUST-NEW")
+		return inserted
+
+	def test_only_known_customer_fields_are_set(self):
+		inserted = self._create(
+			{
+				"customer_name": "Casey",
+				"phone": "+1 555 000 4444",
+				"email_id": "c@example.com",
+				"salutation": "Mr",
+				"customer_group": "Commercial",
+			},
+			primary_contact="CONTACT-1",
+		)
+
+		self.assertEqual(
+			inserted,
+			[
+				{
+					"doctype": "Customer",
+					"customer_name": "Casey",
+					"email_id": "c@example.com",
+					"mobile_no": "+15550004444",
+				}
+			],
+		)
+
+	def test_name_falls_back_to_first_and_last_name(self):
+		inserted = self._create(
+			{"customer_name": "", "first_name": "Casey", "last_name": "Jones"}, primary_contact="C-1"
+		)
+
+		self.assertEqual(inserted[0]["customer_name"], "Casey Jones")
+
+	def test_contact_is_created_only_when_erpnext_did_not(self):
+		inserted = self._create({"customer_name": "Casey"}, primary_contact=None)
+
+		self.assertEqual([doc["doctype"] for doc in inserted], ["Customer", "Contact"])
+		self.assertEqual(inserted[1]["links"], [{"link_doctype": "Customer", "link_name": "CUST-NEW"}])

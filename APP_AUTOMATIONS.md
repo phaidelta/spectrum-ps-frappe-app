@@ -232,11 +232,30 @@ their active Sales Order (or their most recently modified active order they are
 a party to), makes sure their Raven Bot is in that order's channel, and posts the
 message through that bot.
 
-`spectrum_ps.api.create_sales_order` accepts `realtor` as a Customer name, an
-object with realtor details (`phone` required, `customer_name` required when
-new), or a list of either. Details are matched to an existing Customer by mobile
-number or used to create a Customer and Contact, and stored on the linked row as
-`realtor_information`.
+## Sales Order Creation API
+
+`spectrum_ps.api.create_sales_order` (logged in, POST) replaces the Sales Order
+creation that used to live in the FastAPI service (spectrum-ps-api), which now
+calls it. Everything runs in one request, so a failure rolls back the Customer,
+Address and Sales Order together.
+
+- Uses `customer` if given, otherwise creates one from `customer_details`.
+  Phone numbers are normalised; an existing Customer with that mobile number
+  (normalised or as sent) is an error. Only `customer_name`, `customer_type`,
+  `email_id` and `gender` are copied to the new Customer, and `customer_name`
+  falls back to `first_name last_name`. ERPNext creates the primary Contact
+  from the mobile number and email; one is created here only if it did not.
+- `customer_address: "custom"` creates an Address from `custom_address` linked to
+  the Customer.
+- `realtor` may be a Customer name, realtor details, or a list of either.
+  Details use the FastAPI shape (`realtorName`, `realtorCell`, `realtorEmail`)
+  or Customer keys (`customer_name`, `phone`, `email_id`). A realtor is matched
+  to an existing Customer by mobile number or created like a customer, and the
+  details sent are stored on the linked row as `realtor_information`. The order's
+  own customer and duplicates are skipped.
+- The Sales Order is created with priority `Low`, ticket status `New`, notes
+  from `order.notes` or `order.custom_notes`, and a delivery date 7 days after
+  the transaction date when not given.
 
 ## Related Behavior Outside Document Hooks
 

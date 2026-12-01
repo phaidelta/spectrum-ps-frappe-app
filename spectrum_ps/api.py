@@ -437,42 +437,85 @@ def active_orders_count(customer_id: str | None):
 	)
 
 
-def _find_customer_by_phone(phone):
+CUSTOMER_CREATE_FIELDS = ("customer_name", "customer_type", "email_id", "gender")
+"""Customer fields the API may set, as the FastAPI service (spectrum-ps-api) did"""
+
+
+def _phone_or_throw(phone, label: str) -> str:
+	try:
+		return _normalize_phone(phone)
+	except ValueError as e:
+		frappe.throw(_("{0} is invalid: {1}").format(label, str(e)))
+
+
+def _find_customer_by_phone(phone, raw_phone=None):
+	"""Find a Customer by mobile number.
+
+	Also matches the number as it was sent, since Customers created by the FastAPI service were
+	stored without normalisation.
+	"""
+	variants = [phone]
+	if isinstance(raw_phone, str) and raw_phone.strip():
+		variants.append(raw_phone.strip())
+
 	return frappe.db.get_value(
 		"Customer",
-		{"mobile_no": phone},
+		{"mobile_no": ["in", list(dict.fromkeys(variants))]},
 		"name",
 	)
 
 
 def _create_customer_with_contact(details: dict, phone: str) -> str:
-	"""Create a Customer and its primary Contact from API details. Returns the Customer name."""
+	"""Create a Customer and make sure it has a primary Contact. Returns the Customer name."""
 
-	customer_data = dict(details)
-	customer_data.pop("phone", None)
+	customer_data = {field: details[field] for field in CUSTOMER_CREATE_FIELDS if details.get(field)}
+	if not customer_data.get("customer_name"):
+		customer_data["customer_name"] = " ".join(
+			part for part in (details.get("first_name"), details.get("last_name")) if part
+		)
 	customer_data["mobile_no"] = phone
 
-	customer = frappe.get_doc({**customer_data, "doctype": "Customer"}).insert().name
+	customer_doc = frappe.get_doc({**customer_data, "doctype": "Customer"}).insert()
+	customer = customer_doc.name
 
-	frappe.get_doc(
-		{
-			"doctype": "Contact",
-			"first_name": (details.get("customer_name") or details.get("first_name") or customer),
-			"email_id": details.get("email_id"),
-			"mobile_no": phone,
-			"links": [{"link_doctype": "Customer", "link_name": customer}],
-		}
-	).insert()
+	# ERPNext creates the primary Contact itself when a new Customer has a mobile number or email.
+	# Only create one here if it did not, so there is never a duplicate.
+	if not frappe.db.get_value("Customer", customer, "customer_primary_contact"):
+		frappe.get_doc(
+			{
+				"doctype": "Contact",
+				"first_name": customer_data.get("customer_name") or customer,
+				"email_id": customer_data.get("email_id"),
+				"mobile_no": phone,
+				"links": [{"link_doctype": "Customer", "link_name": customer}],
+			}
+		).insert()
 
 	return customer
+
+
+def _realtor_customer_details(realtor: dict) -> dict:
+	"""Map realtor details to Customer details.
+
+	Accepts the FastAPI `Realtor` shape (`realtorName`, `realtorCell`, `realtorEmail`) as well as
+	Customer-style keys (`customer_name`, `phone`, `email_id`).
+	"""
+	return {
+		"customer_name": realtor.get("customer_name") or realtor.get("realtorName"),
+		"phone": realtor.get("phone") or realtor.get("realtorCell"),
+		"email_id": realtor.get("email_id") or realtor.get("realtorEmail"),
+		"customer_type": realtor.get("customer_type"),
+	}
 
 
 def _get_or_create_realtor(realtor: str | dict) -> dict:
 	"""Resolve one realtor to a `Sales Order Linked Customers` row.
 
-	A realtor is a Customer. Pass either an existing Customer name, or details with at least `phone`
-	(and `customer_name` when they are new): the Customer with that mobile number is reused, otherwise
-	a new Customer and Contact are created. The details are kept on the row as `realtor_information`.
+	A realtor is a Customer. Pass either an existing Customer name, or details with at least a phone
+	(and a name when they are new), in the FastAPI `Realtor` shape (`realtorName`, `realtorCell`,
+	`realtorEmail`) or with Customer keys (`customer_name`, `phone`, `email_id`). The Customer with
+	that mobile number is reused, otherwise a new one is created. The details sent are kept on the
+	row as `realtor_information`.
 	"""
 
 	if isinstance(realtor, str):
@@ -483,16 +526,14 @@ def _get_or_create_realtor(realtor: str | dict) -> dict:
 	if not isinstance(realtor, dict):
 		frappe.throw(_("Each realtor must be a Customer name or an object with realtor details"))
 
-	try:
-		phone = _normalize_phone(realtor.get("phone"))
-	except ValueError as e:
-		frappe.throw(_("Realtor phone is invalid: {0}").format(str(e)))
+	details = _realtor_customer_details(realtor)
+	phone = _phone_or_throw(details["phone"], _("Realtor phone"))
 
-	customer = _find_customer_by_phone(phone)
+	customer = _find_customer_by_phone(phone, details["phone"])
 	if not customer:
-		if not realtor.get("customer_name"):
-			frappe.throw(_("realtor.customer_name is required to create a new realtor"))
-		customer = _create_customer_with_contact(realtor, phone)
+		if not details["customer_name"]:
+			frappe.throw(_("A realtor name is required to create a new realtor"))
+		customer = _create_customer_with_contact(details, phone)
 
 	return {"link": customer, "realtor_information": json.dumps(realtor)}
 
@@ -547,11 +588,9 @@ def create_sales_order(
 		if not customer_details:
 			frappe.throw(_("Either customer or customer_details is required"))
 
-		phone = _normalize_phone(customer_details.get("phone"))
-		if not phone:
-			frappe.throw(_("customer_details.phone is required to create a customer"))
+		phone = _phone_or_throw(customer_details.get("phone"), _("customer_details.phone"))
 
-		existing_customer = _find_customer_by_phone(phone)
+		existing_customer = _find_customer_by_phone(phone, customer_details.get("phone"))
 		if existing_customer:
 			frappe.throw(f"Customer {existing_customer} already exists with this phone number: '{phone}'.")
 
@@ -584,7 +623,8 @@ def create_sales_order(
 			"custom_priority": "Low",
 			"custom_ticket_status": "New",
 			"order_type": order["order_type"],
-			"custom_notes": order.get("notes"),
+			# spectrum-ps-api sends `custom_notes`; accept `notes` too
+			"custom_notes": order.get("notes") or order.get("custom_notes"),
 			"customer": customer,
 			"customer_address": customer_address,
 			"transaction_date": transaction_date,
