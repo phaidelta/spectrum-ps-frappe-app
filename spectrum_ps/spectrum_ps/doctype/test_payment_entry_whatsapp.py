@@ -7,16 +7,16 @@ from spectrum_ps.spectrum_ps.doc_events import payment_entry
 
 
 def make_payment(references=(), **extra):
-	return frappe._dict(
-		name="ACC-PAY-0001",
-		payment_type="Receive",
-		party_type="Customer",
-		party="CUST-0001",
-		paid_amount=150,
-		paid_from_account_currency="USD",
-		references=[frappe._dict(reference_doctype=dt, reference_name=name) for dt, name in references],
-		**extra,
-	)
+	fields = {
+		"name": "ACC-PAY-0001",
+		"payment_type": "Receive",
+		"party_type": "Customer",
+		"party": "CUST-0001",
+		"paid_amount": 150,
+		"paid_from_account_currency": "USD",
+		"references": [frappe._dict(reference_doctype=dt, reference_name=name) for dt, name in references],
+	}
+	return frappe._dict({**fields, **extra})
 
 
 class TestPaymentEntryWhatsApp(IntegrationTestCase):
