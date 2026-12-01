@@ -15,7 +15,7 @@ from spectrum_ps.messaging import (
 	get_sales_order_realtors,
 	set_active_sales_order,
 )
-from spectrum_ps.whatsapp_media import get_public_media_url, is_image
+from spectrum_ps.whatsapp_media import MEDIA_LINK_TTL_SECONDS, get_public_media_url, is_image
 
 logger = get_logger()
 
@@ -82,9 +82,13 @@ def format_whatsapp_body(sender_label: str, text: str | None) -> str:
 
 
 def reach_out_template(sender_label: str, text: str | None, file_url: str | None = None) -> dict:
-	"""Template used when the 24-hour window is closed. An attachment's link is added when it is sent."""
-	if not text and file_url:
-		text = _("sent an image") if is_image(file_url) else _("sent a file")
+	"""Template used when the 24-hour window is closed.
+
+	An attachment is not in the template; it is held and sent when the customer taps continue.
+	"""
+	if file_url:
+		sent = _("sent an image") if is_image(file_url) else _("sent a file")
+		text = f"{text} ({sent})" if text else sent
 
 	return {
 		"content_sid": TEMPLATE_REACH_OUT_MESSAGE,
@@ -296,13 +300,11 @@ def deliver_to_whatsapp(
 				title="Raven → WhatsApp: attachment could not be shared",
 				message=f"File: {file_url}\nMessage: {message_id}\nCustomer: {customer}",
 			)
-		elif template:
-			# Outside the 24-hour window the template carries a link to the attachment instead
-			variables = dict(template.get("content_variables") or {})
-			variables["agent_message"] = " ".join(
-				part for part in (variables.get("agent_message"), media_url) if part
-			)
-			template = {**template, "content_variables": variables}
+
+	def hold_attachment():
+		# Outside the 24-hour window only the reach-out template ("<name> sent an image") goes out.
+		# The attachment is sent once the customer taps its continue button.
+		hold_pending_attachment(customer, media_url, body)
 
 	logger.info(f"Sending WhatsApp message to customer {customer} with mobile no. {mobile}")
 
@@ -312,6 +314,7 @@ def deliver_to_whatsapp(
 			body=body,
 			template=template,
 			media_url=media_url,
+			on_template_fallback=hold_attachment if media_url else None,
 		)
 	except Exception:
 		frappe.log_error(
@@ -321,3 +324,44 @@ def deliver_to_whatsapp(
 		return
 
 	frappe.cache.set_value(key, sid, expires_in_sec=86400)
+
+
+PENDING_ATTACHMENTS_CACHE_PREFIX = "spectrum_ps:pending_whatsapp_attachments:"
+
+
+def hold_pending_attachment(customer: str, media_url: str, body: str | None):
+	"""Keep an attachment that could not be sent because the 24-hour window was closed.
+
+	Held for as long as the media link works. `send_pending_attachments` sends them after the
+	customer taps the reach-out template's continue button.
+	"""
+	key = f"{PENDING_ATTACHMENTS_CACHE_PREFIX}{customer}"
+	pending = frappe.cache.get_value(key) or []
+	pending.append({"media_url": media_url, "body": body})
+	frappe.cache.set_value(key, pending, expires_in_sec=MEDIA_LINK_TTL_SECONDS)
+
+
+def send_pending_attachments(customer: str):
+	"""Background job: send a customer's held attachments, now that they have replied."""
+	key = f"{PENDING_ATTACHMENTS_CACHE_PREFIX}{customer}"
+	pending = frappe.cache.get_value(key) or []
+	frappe.cache.delete_value(key)
+	if not pending:
+		return
+
+	mobile = (frappe.db.get_value("Customer", customer, "mobile_no") or "").strip()
+	if not mobile:
+		frappe.log_error(
+			title="WhatsApp held attachments: customer has no mobile_no",
+			message=f"Customer: {customer}",
+		)
+		return
+
+	for item in pending:
+		try:
+			send_whatsapp_message(to=mobile, body=item.get("body"), media_url=item.get("media_url"))
+		except Exception:
+			frappe.log_error(
+				title="WhatsApp held attachment failed",
+				message=f"Customer: {customer}\n{frappe.get_traceback()}",
+			)
