@@ -46,6 +46,17 @@ Registered on `on_update` by
 - Delete the Raven Bot referenced by the Customer's `custom_raven_bot` field
   when it exists. If it does not exist, log and leave the deletion alone.
 
+## Realtors
+
+A Sales Order's parties are its `customer` plus every Customer linked in the
+`custom_other_linked_customers` table (`Sales Order Linked Customers.link`).
+Those linked Customers are the order's realtors. Realtors are ordinary
+Customers: each has its own Raven Bot and its own `custom_active_sales_order`,
+and the helpers in `spectrum_ps/messaging.py` (`get_sales_order_parties`,
+`get_sales_order_realtors`, `get_party_sales_order_names`) resolve them. A
+realtor usually has several open tickets, so their active Sales Order decides
+which ticket an inbound WhatsApp message belongs to.
+
 ## Sales Order and Ticket
 
 `Sales Order.before_validate` calls
@@ -66,31 +77,44 @@ Registered on `on_update` by
   members are skipped. Only candidates with a matching `Raven User` record are
   passed to Raven; successfully added users are logged, and candidates without
   a Raven User record are logged as warnings and skipped.
-- Require a Customer. If the Customer has no active Sales Order, link this one.
-  If another active order is linked, replace it only when that order is missing,
-  cancelled (`docstatus == 2`), or has ticket status `Paid` or `Cancelled`;
-  otherwise keep the existing active order.
-- Ensure the Customer has a Raven Bot, creating/linking one if necessary, and
-  add that bot to the Sales Order channel.
-- Queue the customer welcome WhatsApp template after the transaction commits.
+- Require a Customer. For the Customer and each linked realtor: if they have no
+  active Sales Order, link this one. If another active order is linked, replace
+  it unless `KEEP_ACTIVE_TICKET_AS_ACTIVE_ON_NEW_TICKET` is enabled and that
+  order is still active (not cancelled and not `Paid`/`Cancelled`).
+- Ensure the Customer and each realtor have a Raven Bot, creating/linking one if
+  necessary, and add those bots to the Sales Order channel.
+- Queue the welcome WhatsApp template to the Customer and each realtor after the
+  transaction commits.
 
 `Sales Order.on_update` calls
 `spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order`.
 
 - Compare the ticket status before save with the new status. If it has not
   changed, skip status-transition notifications and cleanup.
-- On transition to `Completed`, queue the completion WhatsApp template.
+- On transition to `Completed`, queue the completion WhatsApp template to the
+  Customer and each realtor.
 - On transition to `Assigned`, create an in-app alert for the assigned
   technician. The handler uses `doc.flags.assigned_to` when set, otherwise the
   first user in the Sales Order's `_assign` value. If no assignee is found, it
   logs and skips the alert.
-- On transition to `Accepted`, queue the customer/technician assignment
-  WhatsApp template if the Sales Order has an assignee; otherwise log and skip.
+- On transition to `Accepted`, queue the technician assignment WhatsApp template
+  to the Customer and each realtor if the Sales Order has an assignee; otherwise
+  log and skip.
 - On transition into `Cancelled`, `Completed`, or `Paid`, attempt to remove
   assigned technicians from the Sales Order's Raven Channel. Only active ToDo
   assignments for users with both a Technician record and Raven User record
   are eligible. Missing channels/members are skipped; individual removal errors
   are logged.
+
+`Sales Order.on_update` and `Sales Order.on_update_after_submit` also call
+`spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors`.
+
+- Compare linked realtors before and after save (skipped for new orders, which
+  `after_insert` handles). Skip if the order has no existing Raven Channel.
+- For each added realtor, ensure their Raven Bot and add it to the channel. If
+  the ticket is active and the realtor has no active Sales Order, link this one.
+- For each removed realtor, remove their bot from the channel and clear their
+  active Sales Order if it pointed at this order.
 
 `Sales Order.on_trash` calls
 `spectrum_ps.spectrum_ps.doc_events.sales_order.handle_sales_order_remove`.
@@ -130,20 +154,24 @@ Order has no channel, and System Manager users are retained.
 - Ignore inbound WhatsApp webhook messages, bot messages, non-text messages,
   messages without a channel, and empty text.
 - For eligible messages in a Sales Order channel, reject the message if the
-  Customer has a different `custom_active_sales_order`. A message in a
-  non-Sales-Order channel is not subject to this Sales Order check.
+  Customer has a different `custom_active_sales_order`. Realtors never block a
+  message. A message in a non-Sales-Order channel is not subject to this Sales
+  Order check.
 
 `Raven Message.after_insert` calls
 `send_outbound_whatsapp`.
 
 - Apply the same webhook, bot, message-type, channel, and empty-text exclusions.
-- For an eligible Sales Order channel message, set the Customer's active order
-  to this order if no active order is set, then queue delivery to the
-  Customer's WhatsApp number after commit. Text is stripped from Raven's HTML
-  representation and the sender's first name is prepended.
+- For an eligible Sales Order channel message, queue delivery to the Customer
+  and to every linked realtor after commit. The Customer's active order is set
+  to this order if none is set. Each realtor's active order is switched to this
+  order, so their reply comes back to the channel that last messaged them (the
+  Customer `on_update` hook then posts the "active channel changed" system
+  messages). Text is stripped from Raven's HTML representation and the
+  sender's first name is prepended.
 - Delivery is performed asynchronously. Missing phone numbers and Twilio
-  failures are recorded in the error log; a cache key prevents duplicate
-  delivery of the same Raven message.
+  failures are recorded in the error log; a cache key per message and recipient
+  prevents duplicate delivery.
 - A message is rejected before insertion when the Customer already has a
   different active Sales Order, so the after-insert delivery does not override
   an existing different active order.
@@ -196,11 +224,45 @@ This setup is intended to be repeatable:
   DocType is installed and the workspace does not already exist. If Raven is
   not installed yet, workspace creation is skipped for a later migration.
 
+## WhatsApp Webhook
+
+`spectrum_ps.api.whatsapp_webhook` (guest, Twilio-signed) resolves the sender's
+number to a Customer, who may be the order's customer or a realtor. It picks
+their active Sales Order (or their most recently modified active order they are
+a party to), makes sure their Raven Bot is in that order's channel, and posts the
+message through that bot.
+
+## Sales Order Creation API
+
+`spectrum_ps.api.create_sales_order` (logged in, POST) replaces the Sales Order
+creation that used to live in the FastAPI service (spectrum-ps-api), which now
+calls it. Everything runs in one request, so a failure rolls back the Customer,
+Address and Sales Order together.
+
+- Uses `customer` if given, otherwise creates one from `customer_details`.
+  Phone numbers are normalised; an existing Customer with that mobile number
+  (normalised or as sent) is an error. Only `customer_name`, `customer_type`,
+  `email_id` and `gender` are copied to the new Customer, and `customer_name`
+  falls back to `first_name last_name`. ERPNext creates the primary Contact
+  from the mobile number and email; one is created here only if it did not.
+- `customer_address: "custom"` creates an Address from `custom_address` linked to
+  the Customer.
+- `realtor` may be a Customer name, realtor details, or a list of either.
+  Details use the FastAPI shape (`realtorName`, `realtorCell`, `realtorEmail`)
+  or Customer keys (`customer_name`, `phone`, `email_id`). A realtor is matched
+  to an existing Customer by mobile number or created like a customer, and the
+  details sent are stored on the linked row as `realtor_information`. The order's
+  own customer and duplicates are skipped.
+- The Sales Order is created with priority `Low`, ticket status `New`, notes
+  from `order.notes` or `order.custom_notes`, and a delivery date 7 days after
+  the transaction date when not given.
+
 ## Related Behavior Outside Document Hooks
 
-- `spectrum_ps/messaging.py` selects active Sales Orders for customer messages,
-  excluding ticket status `Cancelled`. If no valid active order remains, it
-  clears the Customer's stale active-order link.
+- `spectrum_ps/messaging.py` selects active Sales Orders for customer and
+  realtor messages, excluding cancelled orders and ticket status `Cancelled`.
+  If no valid active order remains, it clears the Customer's stale active-order
+  link.
 - Ticket statuses used by assignment and technician cleanup are centralized in
   `spectrum_ps/config/logic_config.py`. Consult those constants when changing
   what counts as an inactive or assignable ticket.

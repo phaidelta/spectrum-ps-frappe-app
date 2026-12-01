@@ -9,7 +9,11 @@ from spectrum_ps.config.twilio_templates import TEMPLATE_REACH_OUT_MESSAGE
 from spectrum_ps.context_managers import as_user
 from spectrum_ps.integrations.twilio import send_whatsapp_message, send_whatsapp_template_message
 from spectrum_ps.logger import get_logger
-from spectrum_ps.messaging import get_sales_order_by_raven_channel
+from spectrum_ps.messaging import (
+	get_sales_order_by_raven_channel,
+	get_sales_order_realtors,
+	set_active_sales_order,
+)
 
 logger = get_logger()
 
@@ -21,10 +25,15 @@ def _clean(value: str) -> str:
 	return html.unescape(_TAG_RE.sub("", value or "")).strip()
 
 
-def _get_sales_order_and_customer(doc):
+def _get_sales_order_and_recipients(doc):
+	"""Resolve a Raven channel to its Sales Order, the order's customer, and its linked realtors.
+
+	Staff can only message the customer in their active Sales Order's channel. Realtors usually have
+	several open tickets, so they are not blocked here; see `send_outbound_whatsapp`.
+	"""
 	sales_order = get_sales_order_by_raven_channel(doc.channel_id)
 	if not sales_order:
-		return None, None
+		return None, None, []
 
 	customer = frappe.get_doc("Customer", sales_order.customer)
 	active_sales_order = customer.custom_active_sales_order
@@ -35,7 +44,12 @@ def _get_sales_order_and_customer(doc):
 			)
 		)
 
-	return sales_order, customer
+	realtors = [
+		frappe.get_doc("Customer", realtor)
+		for realtor in get_sales_order_realtors(frappe.get_doc("Sales Order", sales_order.name))
+	]
+
+	return sales_order, customer, realtors
 
 
 def validate_outbound_whatsapp(doc, method=None):
@@ -49,11 +63,11 @@ def validate_outbound_whatsapp(doc, method=None):
 	if not doc.channel_id or not _clean(doc.get("text")):
 		return
 
-	_get_sales_order_and_customer(doc)
+	_get_sales_order_and_recipients(doc)
 
 
 def send_outbound_whatsapp(doc, method=None):
-	"""Raven Message after_insert: forward admin/technician messages to WhatsApp."""
+	"""Raven Message after_insert: forward admin/technician messages to the customer's and realtors' WhatsApp."""
 
 	# Loop guards: never send back anything that came from WhatsApp
 	if frappe.flags.get("in_whatsapp_webhook"):
@@ -67,17 +81,13 @@ def send_outbound_whatsapp(doc, method=None):
 	if not doc.channel_id or not body:
 		return
 
-	sender_name = frappe.get_doc("User", doc.owner)
-	body_ = "*{sender}*:\n{body}".format(sender=sender_name.first_name.strip(), body=body)
-
-	sales_order, customer = _get_sales_order_and_customer(doc)
+	sales_order, customer, realtors = _get_sales_order_and_recipients(doc)
 	if not sales_order:
 		return  # not a Sales Order channel, ignore
 
-	if not customer.custom_active_sales_order:
-		customer.custom_active_sales_order = sales_order.name
-		with as_user(SYSTEM_MANAGER_USER):
-			customer.save(ignore_permissions=True)
+	sender = frappe.get_doc("User", doc.owner)
+	sender_name = (sender.first_name or sender.full_name or sender.name).strip()
+	body_ = "*{sender}*:\n{body}".format(sender=sender_name, body=body)
 
 	template = {
 		"content_sid": TEMPLATE_REACH_OUT_MESSAGE,
@@ -87,18 +97,25 @@ def send_outbound_whatsapp(doc, method=None):
 		},
 	}
 
-	# Send in a background job so Raven stays fast and a Twilio error
-	# can never roll back the admin's message.
-	frappe.enqueue(
-		"spectrum_ps.spectrum_ps.doc_events.raven_message.deliver_to_whatsapp",
-		queue="short",
-		enqueue_after_commit=True,
-		message_id=doc.name,
-		sales_order=sales_order.name,
-		customer=sales_order.customer,
-		body=body_,
-		template=template,
-	)
+	# The customer only gets here when this is (or can become) their active Sales Order.
+	# A realtor's replies go to whichever ticket last messaged them, so this becomes their active one.
+	recipients = [customer, *realtors]
+	for recipient in recipients:
+		if recipient.custom_active_sales_order != sales_order.name:
+			set_active_sales_order(recipient, sales_order.name)
+
+		# Send in a background job so Raven stays fast and a Twilio error
+		# can never roll back the admin's message.
+		frappe.enqueue(
+			"spectrum_ps.spectrum_ps.doc_events.raven_message.deliver_to_whatsapp",
+			queue="short",
+			enqueue_after_commit=True,
+			message_id=doc.name,
+			sales_order=sales_order.name,
+			customer=recipient.name,
+			body=body_,
+			template=template,
+		)
 
 
 def deliver_template_message_to_whatsapp(
@@ -121,7 +138,7 @@ def deliver_template_message_to_whatsapp(
 		return
 
 	# TODO need to add technician to teh key?
-	key = f"spectrum_ps:template_out:{sales_order or customer}:{template_id}:{message_id}"
+	key = f"spectrum_ps:template_out:{sales_order or customer}:{customer}:{template_id}:{message_id}"
 	if frappe.cache.get_value(key):
 		return  # already delivered
 
@@ -156,7 +173,7 @@ def deliver_to_whatsapp(
 ):
 	"""Background job: send the message through Twilio."""
 
-	key = f"spectrum_ps:raven_out:{message_id}"
+	key = f"spectrum_ps:raven_out:{message_id}:{customer}"
 	if frappe.cache.get_value(key):
 		return  # already delivered
 

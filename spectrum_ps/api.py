@@ -19,6 +19,7 @@ from twilio.twiml.messaging_response import MessagingResponse
 from werkzeug.wrappers import Response
 
 from spectrum_ps.customer_bot import get_raven_channel_and_sales_order, handle_incoming_message
+from spectrum_ps.spectrum_ps.doc_events.sales_order import add_customer_bot_to_channel
 
 from .config import ALLOWED_PROVIDERS, INACTIVE_TICKET_STATUSES
 from .exceptions import NoActiveSalesOrdersException, NonExistentCustomerError
@@ -436,18 +437,133 @@ def active_orders_count(customer_id: str | None):
 	)
 
 
-def _get_or_create_realtor(realtor):
-	# TODO need to create logic to handle create realtor instance
-	# raise NotImplementedError
-	frappe.throw(_("Realtor creation is not implemented yet."))
+CUSTOMER_CREATE_FIELDS = ("customer_name", "customer_type", "email_id", "gender")
+"""Customer fields the API may set, as the FastAPI service (spectrum-ps-api) did"""
 
 
-def _find_customer_by_phone(phone):
+def _phone_or_throw(phone, label: str) -> str:
+	try:
+		return _normalize_phone(phone)
+	except ValueError as e:
+		frappe.throw(_("{0} is invalid: {1}").format(label, str(e)))
+
+
+def _find_customer_by_phone(phone, raw_phone=None):
+	"""Find a Customer by mobile number.
+
+	Also matches the number as it was sent, since Customers created by the FastAPI service were
+	stored without normalisation.
+	"""
+	variants = [phone]
+	if isinstance(raw_phone, str) and raw_phone.strip():
+		variants.append(raw_phone.strip())
+
 	return frappe.db.get_value(
 		"Customer",
-		{"mobile_no": phone},
+		{"mobile_no": ["in", list(dict.fromkeys(variants))]},
 		"name",
 	)
+
+
+def _create_customer_with_contact(details: dict, phone: str) -> str:
+	"""Create a Customer and make sure it has a primary Contact. Returns the Customer name."""
+
+	customer_data = {field: details[field] for field in CUSTOMER_CREATE_FIELDS if details.get(field)}
+	if not customer_data.get("customer_name"):
+		customer_data["customer_name"] = " ".join(
+			part for part in (details.get("first_name"), details.get("last_name")) if part
+		)
+	customer_data["mobile_no"] = phone
+
+	customer_doc = frappe.get_doc({**customer_data, "doctype": "Customer"}).insert()
+	customer = customer_doc.name
+
+	# ERPNext creates the primary Contact itself when a new Customer has a mobile number or email.
+	# Only create one here if it did not, so there is never a duplicate.
+	if not frappe.db.get_value("Customer", customer, "customer_primary_contact"):
+		frappe.get_doc(
+			{
+				"doctype": "Contact",
+				"first_name": customer_data.get("customer_name") or customer,
+				"email_id": customer_data.get("email_id"),
+				"mobile_no": phone,
+				"links": [{"link_doctype": "Customer", "link_name": customer}],
+			}
+		).insert()
+
+	return customer
+
+
+def _realtor_customer_details(realtor: dict) -> dict:
+	"""Map realtor details to Customer details.
+
+	Accepts the FastAPI `Realtor` shape (`realtorName`, `realtorCell`, `realtorEmail`) as well as
+	Customer-style keys (`customer_name`, `phone`, `email_id`).
+	"""
+	return {
+		"customer_name": realtor.get("customer_name") or realtor.get("realtorName"),
+		"phone": realtor.get("phone") or realtor.get("realtorCell"),
+		"email_id": realtor.get("email_id") or realtor.get("realtorEmail"),
+		"customer_type": realtor.get("customer_type"),
+	}
+
+
+def _get_or_create_realtor(realtor: str | dict) -> dict:
+	"""Resolve one realtor to a `Sales Order Linked Customers` row.
+
+	A realtor is a Customer. Pass either an existing Customer name, or details with at least a phone
+	(and a name when they are new), in the FastAPI `Realtor` shape (`realtorName`, `realtorCell`,
+	`realtorEmail`) or with Customer keys (`customer_name`, `phone`, `email_id`). The Customer with
+	that mobile number is reused, otherwise a new one is created. The details sent are kept on the
+	row as `realtor_information`.
+	"""
+
+	if isinstance(realtor, str):
+		if not frappe.db.exists("Customer", realtor):
+			frappe.throw(_("Realtor {0} does not exist.").format(realtor))
+		return {"link": realtor}
+
+	if not isinstance(realtor, dict):
+		frappe.throw(_("Each realtor must be a Customer name or an object with realtor details"))
+
+	details = _realtor_customer_details(realtor)
+	phone = _phone_or_throw(details["phone"], _("Realtor phone"))
+
+	customer = _find_customer_by_phone(phone, details["phone"])
+	if not customer:
+		if not details["customer_name"]:
+			frappe.throw(_("A realtor name is required to create a new realtor"))
+		customer = _create_customer_with_contact(details, phone)
+
+	return {"link": customer, "realtor_information": json.dumps(realtor)}
+
+
+def _parse_realtor(value):
+	"""`realtor` may arrive as a JSON string (object or list) or as a plain Customer name."""
+	if isinstance(value, str):
+		try:
+			return frappe.parse_json(value)
+		except ValueError:
+			return value.strip()
+	return value
+
+
+def _get_realtor_rows(realtor, customer: str) -> list[dict]:
+	"""Accept one realtor or a list of them and return de-duplicated linked-customer rows."""
+
+	if not realtor:
+		return []
+
+	rows = []
+	seen = {customer}
+	for item in realtor if isinstance(realtor, list) else [realtor]:
+		row = _get_or_create_realtor(item)
+		if row["link"] in seen:
+			continue
+		seen.add(row["link"])
+		rows.append(row)
+
+	return rows
 
 
 @frappe.whitelist(methods=["POST"])
@@ -456,14 +572,14 @@ def create_sales_order(
 	customer_details: dict | None = None,
 	customer_address: str | None = None,
 	custom_address: dict | None = None,
-	realtor: str | None = None,
+	realtor: str | dict | list | None = None,
 	order: dict | None = None,
 	transaction_date: str | None = None,
 	delivery_date: str | None = None,
 ):
 	customer_details = _json(customer_details) or {}
 	custom_address = _json(custom_address) or {}
-	realtor = _json(realtor)
+	realtor = _parse_realtor(realtor)
 	order = frappe._dict(_json(order) or {})
 
 	_require(order, "order_type", "items", label="order")
@@ -472,32 +588,13 @@ def create_sales_order(
 		if not customer_details:
 			frappe.throw(_("Either customer or customer_details is required"))
 
-		phone = _normalize_phone(customer_details.get("phone"))
-		if not phone:
-			frappe.throw(_("customer_details.phone is required to create a customer"))
+		phone = _phone_or_throw(customer_details.get("phone"), _("customer_details.phone"))
 
-		existing_customer = _find_customer_by_phone(phone)
+		existing_customer = _find_customer_by_phone(phone, customer_details.get("phone"))
 		if existing_customer:
 			frappe.throw(f"Customer {existing_customer} already exists with this phone number: '{phone}'.")
 
-		customer_data = dict(customer_details)
-		customer_data.pop("phone", None)
-		customer_data["mobile_no"] = phone
-
-		customer_doc = frappe.get_doc({**customer_data, "doctype": "Customer"}).insert()
-		customer = customer_doc.name
-
-		frappe.get_doc(
-			{
-				"doctype": "Contact",
-				"first_name": (
-					customer_details.get("customer_name") or customer_details.get("first_name") or customer
-				),
-				"email_id": customer_details.get("email_id"),
-				"mobile_no": phone,
-				"links": [{"link_doctype": "Customer", "link_name": customer}],
-			}
-		).insert()
+		customer = _create_customer_with_contact(customer_details, phone)
 
 	else:
 		if not frappe.db.exists("Customer", customer):
@@ -515,10 +612,7 @@ def create_sales_order(
 		).insert()
 		customer_address = address.name
 
-	realtors = []
-
-	if realtor:
-		realtors.append(_get_or_create_realtor(realtor))
+	realtors = _get_realtor_rows(realtor, customer)
 
 	transaction_date = transaction_date or nowdate()
 	delivery_date = delivery_date or add_days(transaction_date, 7)
@@ -529,7 +623,8 @@ def create_sales_order(
 			"custom_priority": "Low",
 			"custom_ticket_status": "New",
 			"order_type": order["order_type"],
-			"custom_notes": order.get("notes"),
+			# spectrum-ps-api sends `custom_notes`; accept `notes` too
+			"custom_notes": order.get("notes") or order.get("custom_notes"),
 			"customer": customer,
 			"customer_address": customer_address,
 			"transaction_date": transaction_date,
@@ -587,6 +682,9 @@ def whatsapp_webhook(*args, **kwargs):
 			raven_text = body
 			frappe.flags.in_whatsapp_webhook = True
 			try:
+				# The sender is the order's customer or one of its realtors; each posts through their
+				# own bot, which may not be in the channel yet (e.g. a realtor linked before this existed)
+				add_customer_bot_to_channel(customer, channel_id)
 				bot = frappe.get_doc("Raven Bot", customer.custom_raven_bot)
 				raven_response = bot.send_message(channel_id=channel_id, text=raven_text)
 				inbound_msg_doc.raven_message = raven_response
