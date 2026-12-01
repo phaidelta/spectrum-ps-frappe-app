@@ -1,6 +1,7 @@
 import json
 
 import frappe
+import requests
 from twilio.base.exceptions import TwilioRestException
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
@@ -43,12 +44,16 @@ def send_message_with_fallback(
 	to_number: str,
 	freeform_text: str | None = None,
 	template: dict | None = None,
+	media_url: str | None = None,
 ):
 	try:
-		if freeform_text is not None:
-			# 1. Attempt to send the free-form message
+		if freeform_text is not None or media_url:
+			# 1. Attempt to send the free-form message (with its attachment, if any)
 			print("Attempting to send free-form message...")
-			message = client.messages.create(from_=from_whatsapp, to=to_number, body=freeform_text)
+			extra = {"media_url": [media_url]} if media_url else {}
+			message = client.messages.create(
+				from_=from_whatsapp, to=to_number, body=freeform_text or "", **extra
+			)
 			print(f"Free-form message sent successfully! SID: {message.sid}")
 			return message
 		elif template is not None:
@@ -113,7 +118,11 @@ def validate_webhook_signature(url: str, form_data: dict) -> bool:
 
 
 def send_whatsapp_message(
-	to: str | None = None, body: str | None = None, to_number: str | None = None, template: dict | None = None
+	to: str | None = None,
+	body: str | None = None,
+	to_number: str | None = None,
+	template: dict | None = None,
+	media_url: str | None = None,
 ) -> str | None:
 	"""Send an outbound WhatsApp message via Twilio REST API.
 
@@ -138,7 +147,12 @@ def send_whatsapp_message(
 	client = Client(account_sid, auth_token)
 
 	message = send_message_with_fallback(
-		client, from_whatsapp=from_number, to_number=recipient, freeform_text=body, template=template
+		client,
+		from_whatsapp=from_number,
+		to_number=recipient,
+		freeform_text=body,
+		template=template,
+		media_url=media_url,
 	)
 
 	if message is not None:
@@ -184,3 +198,14 @@ def send_whatsapp_template_message(
 	)
 
 	return message.sid
+
+
+def download_twilio_media(media_url: str) -> bytes:
+	"""Download an inbound WhatsApp attachment. Twilio media URLs need the account credentials."""
+	response = requests.get(
+		media_url,
+		auth=(require_setting("twilio_account_sid"), require_setting("twilio_auth_token")),
+		timeout=30,
+	)
+	response.raise_for_status()
+	return response.content

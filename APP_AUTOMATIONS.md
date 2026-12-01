@@ -98,8 +98,15 @@ which ticket an inbound WhatsApp message belongs to.
   first user in the Sales Order's `_assign` value. If no assignee is found, it
   logs and skips the alert.
 - On transition to `Accepted`, queue the technician assignment WhatsApp template
-  to the Customer and each realtor if the Sales Order has an assignee; otherwise
-  log and skip.
+  to the Customer and each realtor if the Sales Order has an assignee, naming
+  the most recently assigned technician. Its de-duplication key includes the
+  technician, so when a ticket is rejected and accepted by a different
+  technician, that acceptance is announced too. Otherwise log and skip.
+- The welcome, technician-accepted and completion notifications each post a
+  System message in the ticket channel naming the notification and its
+  recipients, e.g. `WhatsApp notification "Ticket completed" sent to Ann Lee
+  (Customer), Jane Doe (Realtor).` These System messages are never forwarded to
+  WhatsApp.
 - On transition into `Cancelled`, `Completed`, or `Paid`, attempt to remove
   assigned technicians from the Sales Order's Raven Channel. Only active ToDo
   assignments for users with both a Technician record and Raven User record
@@ -151,27 +158,40 @@ Order has no channel, and System Manager users are retained.
 `Raven Message.before_insert` calls
 `spectrum_ps.spectrum_ps.doc_events.raven_message.validate_outbound_whatsapp`.
 
-- Ignore inbound WhatsApp webhook messages, bot messages, non-text messages,
-  messages without a channel, and empty text.
+- Ignore inbound WhatsApp webhook messages, bot messages, message types other
+  than Text, Image and File (System and Poll messages are never forwarded),
+  messages without a channel, and Text messages with empty text.
 - For eligible messages in a Sales Order channel, reject the message if the
   Customer has a different `custom_active_sales_order`. Realtors never block a
   message. A message in a non-Sales-Order channel is not subject to this Sales
   Order check.
 
-`Raven Message.after_insert` calls
-`send_outbound_whatsapp`.
+`Raven Message.after_insert` calls `send_outbound_whatsapp`, and
+`Raven Message.on_update` calls `send_outbound_whatsapp_attachment`.
 
-- Apply the same webhook, bot, message-type, channel, and empty-text exclusions.
+- Apply the same webhook, bot, message-type and channel exclusions.
+- Raven inserts an upload as a File message without its file and attaches the
+  file in a later save. `after_insert` therefore sends Text messages and any
+  Image/File message that already has its file; `on_update` sends an Image/File
+  message when its file is set for the first time. A message with neither text
+  nor file is not sent.
 - For an eligible Sales Order channel message, queue delivery to the Customer
   and to every linked realtor after commit. The Customer's active order is set
   to this order if none is set. Each realtor's active order is switched to this
   order, so their reply comes back to the channel that last messaged them (the
   Customer `on_update` hook then posts the "active channel changed" system
   messages). Text is stripped from Raven's HTML representation and the
-  sender's first name is prepended.
-- Delivery is performed asynchronously. Missing phone numbers and Twilio
-  failures are recorded in the error log; a cache key per message and recipient
-  prevents duplicate delivery.
+  sender's first name is prepended as `*Name*:`. An attachment without a
+  caption is sent with just `*Name*`.
+- Images and files are sent as a WhatsApp attachment (`media_url`). Twilio
+  fetches the file itself: public files are linked directly; private files (all
+  Raven uploads) get a random token, valid for 7 days, served by
+  `spectrum_ps.api.whatsapp_media`. When the 24-hour window is closed, the
+  reach-out template is used instead, with the caption (or "sent an image" /
+  "sent a file") followed by that link.
+- Delivery is performed asynchronously. Missing phone numbers, attachments that
+  cannot be shared and Twilio failures are recorded in the error log; a cache
+  key per message and recipient prevents duplicate delivery.
 - A message is rejected before insertion when the Customer already has a
   different active Sales Order, so the after-insert delivery does not override
   an existing different active order.
@@ -180,8 +200,13 @@ Order has no channel, and System Manager users are retained.
 `spectrum_ps.spectrum_ps.doc_events.sales_invoice.on_sales_invoice_submit`.
 
 - Skip return invoices. Otherwise, find the first invoice item linked to a
-  Sales Order and queue a WhatsApp invoice template with a signed PDF download
-  link. If no item references a Sales Order, log and skip.
+  Sales Order and queue the WhatsApp invoice template to the invoice's Customer
+  (by Customer ID) with a PDF download link that opens without a login. The
+  link carries a Frappe Document Share Key, which expires after System Settings
+  "Document Share Key Expiry" (90 days by default). Realtors are not sent
+  invoices. If no item references a Sales Order, log and skip.
+- Post a System message in the ticket channel noting the WhatsApp notification
+  and its recipient.
 - Errors while preparing/queuing the message are caught and written to the
   error log; they do not prevent invoice submission.
 
@@ -255,6 +280,24 @@ number to a Customer, who may be the order's customer or a realtor. It picks
 their active Sales Order (or their most recently modified active order they are
 a party to), makes sure their Raven Bot is in that order's channel, and posts the
 message through that bot.
+
+- A message with neither text nor attachments is ignored.
+- Each attachment (`NumMedia`, `MediaUrl<n>`, `MediaContentType<n>`) is
+  downloaded from Twilio with the account credentials, saved as a private File
+  named `whatsapp-<MessageSid>-<n>.<ext>`, and posted as its own Raven Image or
+  File message, attached to that message. The first one carries the text as its
+  caption; text with no attachments is one Text message. A failed download is
+  logged and the text is posted with a note that attachments could not be
+  received.
+- The posted messages are then relayed to the WhatsApp of the order's other
+  parties: a realtor's message goes to the customer and the other realtors, and
+  the customer's message goes to every realtor. They are labelled
+  `*Name (Realtor)*:` or `*Name (Customer)*:`, using the Customer's
+  `customer_name`. Recipients get the same delivery job, attachment handling and
+  24-hour-window template fallback as staff messages. Each realtor recipient's
+  active order is switched to this order. The customer is skipped when a
+  different order is their active one. Relay errors are logged and do not fail
+  the webhook.
 
 ## Sales Order Creation API
 

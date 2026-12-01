@@ -1,11 +1,12 @@
-from urllib.parse import urlencode
-
 import frappe
 from frappe import _
-from frappe.utils import get_url
 
 from spectrum_ps.config import TEMPLATE_SALES_INVOICE
-from spectrum_ps.utils import enqueue_outbound_sales_order_whatsapp_template
+from spectrum_ps.utils import (
+	enqueue_outbound_sales_order_whatsapp_template,
+	get_document_pdf_link,
+	post_ticket_system_message,
+)
 
 
 def on_sales_invoice_submit(doc, method=None):
@@ -22,12 +23,6 @@ def on_sales_invoice_submit(doc, method=None):
 		)
 
 
-def _invoice_download_link(doc):
-	"""Public PDF link, opens without a login thanks to the document's signature key."""
-	params = urlencode({"doctype": doc.doctype, "name": doc.name, "key": doc.get_signature()})
-	return get_url(f"/api/method/frappe.utils.print_format.download_pdf?{params}")
-
-
 def _send_invoice_message(doc):
 	sales_order = next((row.sales_order for row in doc.items if row.sales_order), None)
 	if not sales_order:
@@ -40,13 +35,21 @@ def _send_invoice_message(doc):
 		"customer_name": customer_name,
 		"invoice_number": doc.name,
 		"order_id": sales_order,
-		"invoice_download_link": _invoice_download_link(doc),
+		"invoice_download_link": get_document_pdf_link(doc),
 	}
 
+	# The delivery job looks the phone number up by Customer ID, not by display name
 	enqueue_outbound_sales_order_whatsapp_template(
 		sales_order,
-		customer_name,
+		doc.customer,
 		f"{doc.name}-Sale-Invoice-Generated-Message",
 		TEMPLATE_SALES_INVOICE,
 		template_params,
+	)
+	post_ticket_system_message(
+		sales_order,
+		_('WhatsApp notification "Invoice {0} created" sent to {1} (Customer).').format(
+			doc.name, customer_name
+		),
+		event="whatsapp_notification",
 	)

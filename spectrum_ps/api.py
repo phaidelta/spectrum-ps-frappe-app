@@ -1,4 +1,5 @@
 import json
+import mimetypes
 import re
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlsplit
@@ -7,7 +8,7 @@ import frappe
 from frappe import _
 from frappe.exceptions import ValidationError
 from frappe.rate_limiter import rate_limit
-from frappe.utils import add_days, get_url, nowdate, validate_email_address
+from frappe.utils import add_days, cint, get_url, nowdate, validate_email_address
 from frappe.utils.oauth import (
 	SignupDisabledError,
 	get_email,
@@ -18,8 +19,14 @@ from frappe.utils.oauth import (
 from twilio.twiml.messaging_response import MessagingResponse
 from werkzeug.wrappers import Response
 
-from spectrum_ps.customer_bot import get_raven_channel_and_sales_order, handle_incoming_message
+from spectrum_ps.customer_bot import (
+	get_raven_channel_and_sales_order,
+	handle_incoming_message,
+	post_whatsapp_message_to_channel,
+)
+from spectrum_ps.spectrum_ps.doc_events.raven_message import relay_whatsapp_message_to_parties
 from spectrum_ps.spectrum_ps.doc_events.sales_order import add_customer_bot_to_channel
+from spectrum_ps.whatsapp_media import get_file_for_media_token
 
 from .config import ALLOWED_PROVIDERS, INACTIVE_TICKET_STATUSES
 from .exceptions import NoActiveSalesOrdersException, NonExistentCustomerError
@@ -656,7 +663,8 @@ def whatsapp_webhook(*args, **kwargs):
 	if not sender:
 		frappe.throw(_("Missing WhatsApp sender"))
 
-	if not body:
+	num_media = cint(form.get("NumMedia"))
+	if not body and not num_media:
 		return Response(str(MessagingResponse()), content_type="application/xml")
 
 	try:
@@ -666,10 +674,10 @@ def whatsapp_webhook(*args, **kwargs):
 		inbound_msg_doc.payload = dict(form)
 
 		try:
-			channel_id, _so_name, customer = get_raven_channel_and_sales_order(sender)
+			channel_id, so_name, customer = get_raven_channel_and_sales_order(sender)
 
 			inbound_msg_doc.sender = customer.name
-			inbound_msg_doc.message = body
+			inbound_msg_doc.message = body or _("({0} attachment(s))").format(num_media)
 
 			# Directly handle the request
 			if (response := handle_incoming_message(form, customer)) is not None:
@@ -679,17 +687,26 @@ def whatsapp_webhook(*args, **kwargs):
 					twiml.message(response)
 				return Response(str(twiml), content_type="application/xml")
 
-			raven_text = body
 			frappe.flags.in_whatsapp_webhook = True
 			try:
 				# The sender is the order's customer or one of its realtors; each posts through their
 				# own bot, which may not be in the channel yet (e.g. a realtor linked before this existed)
 				add_customer_bot_to_channel(customer, channel_id)
 				bot = frappe.get_doc("Raven Bot", customer.custom_raven_bot)
-				raven_response = bot.send_message(channel_id=channel_id, text=raven_text)
-				inbound_msg_doc.raven_message = raven_response
+				posted = post_whatsapp_message_to_channel(bot, channel_id, form, body)
+				if posted:
+					inbound_msg_doc.raven_message = posted[0].name
 			finally:
 				frappe.flags.in_whatsapp_webhook = False
+
+			# The order's other parties (customer or realtors) see it on their WhatsApp too
+			try:
+				relay_whatsapp_message_to_parties(so_name, customer, posted)
+			except Exception:
+				frappe.log_error(
+					title="WhatsApp relay to other parties failed",
+					message=f"Sales Order: {so_name}\nSender: {customer.name}\n{frappe.get_traceback()}",
+				)
 
 			return Response(str(MessagingResponse()), content_type="application/xml")
 
@@ -741,3 +758,24 @@ def whatsapp_webhook(*args, **kwargs):
 		twiml = MessagingResponse()
 		twiml.message(message_content)
 		return Response(str(twiml), content_type="application/xml")
+
+
+# nosemgrep: frappe-semgrep-rules.rules.security.guest-whitelisted-method -- Twilio fetches outbound WhatsApp attachments here; access needs a random, expiring token
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def whatsapp_media(token: str):
+	"""Serve a private file to Twilio for an outbound WhatsApp attachment.
+
+	The token comes from `spectrum_ps.whatsapp_media.get_public_media_url` and expires.
+	"""
+	file_doc = get_file_for_media_token(token)
+	if not file_doc:
+		raise frappe.PermissionError(_("This link is invalid or has expired."))
+
+	content_type = mimetypes.guess_type(file_doc.file_name or "")[0] or "application/octet-stream"
+	return Response(
+		file_doc.get_content(),
+		content_type=content_type,
+		headers={
+			"Content-Disposition": f'inline; filename="{(file_doc.file_name or "file").replace(chr(34), "")}"'
+		},
+	)

@@ -1,8 +1,10 @@
 import frappe
 from frappe import _
+from frappe.utils import cint
 
 from spectrum_ps.config.free_form_messages import TICKET_DETAILS_MESSAGE
 from spectrum_ps.utils import get_cached_doc_or_none
+from spectrum_ps.whatsapp_media import attach_file_to_message, save_inbound_media
 
 from .exceptions import NoActiveSalesOrdersException
 from .messaging import (
@@ -45,6 +47,51 @@ def get_raven_channel_and_sales_order(sender_phone: str):
 		frappe.throw(_("Sales Order {0} has no Raven Channel.").format(so.name))
 
 	return channel_id, so.name, customer
+
+
+def post_whatsapp_message_to_channel(bot, channel_id: str, form_data, body: str) -> list:
+	"""Post an inbound WhatsApp message into the ticket channel through the sender's bot.
+
+	Each attachment becomes its own Raven Image or File message, the first carrying the text as its
+	caption. Text without attachments is one Text message. Returns the posted messages as dicts with
+	`name`, `text` and `file`, in order.
+	"""
+	posted = []
+	failed = 0
+	message_sid = form_data.get("MessageSid")
+
+	for index in range(cint(form_data.get("NumMedia"))):
+		media_url = form_data.get(f"MediaUrl{index}")
+		if not media_url:
+			continue
+
+		try:
+			file_doc = save_inbound_media(
+				media_url, form_data.get(f"MediaContentType{index}"), message_sid, index
+			)
+		except Exception:
+			failed += 1
+			frappe.log_error(
+				title="WhatsApp → Raven: attachment download failed",
+				message=f"Message: {message_sid}\nMedia: {media_url}\n{frappe.get_traceback()}",
+			)
+			continue
+
+		caption = body if not posted else None
+		message_id = bot.send_message(channel_id=channel_id, text=caption, file=file_doc.file_url)
+		attach_file_to_message(file_doc, message_id)
+		posted.append(frappe._dict(name=message_id, text=caption, file=file_doc.file_url))
+
+	text = None if posted else body
+	if failed:
+		note = _("({0} attachment(s) could not be received)").format(failed)
+		text = f"{text} {note}" if text else note
+
+	if text:
+		message_id = bot.send_message(channel_id=channel_id, text=text)
+		posted.append(frappe._dict(name=message_id, text=text, file=None))
+
+	return posted
 
 
 # Customer Bot

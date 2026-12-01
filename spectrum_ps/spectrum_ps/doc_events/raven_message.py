@@ -11,9 +11,11 @@ from spectrum_ps.integrations.twilio import send_whatsapp_message, send_whatsapp
 from spectrum_ps.logger import get_logger
 from spectrum_ps.messaging import (
 	get_sales_order_by_raven_channel,
+	get_sales_order_parties,
 	get_sales_order_realtors,
 	set_active_sales_order,
 )
+from spectrum_ps.whatsapp_media import get_public_media_url, is_image
 
 logger = get_logger()
 
@@ -52,15 +54,53 @@ def _get_sales_order_and_recipients(doc):
 	return sales_order, customer, realtors
 
 
+FORWARDED_MESSAGE_TYPES = ("Text", "Image", "File")
+"""Raven message types forwarded to WhatsApp. Images and files go as WhatsApp attachments."""
+
+
+def _message_type(doc) -> str:
+	return doc.get("message_type") or "Text"
+
+
+def _is_staff_message(doc) -> bool:
+	"""A message typed by staff in Raven, not one that came from WhatsApp or a bot."""
+	# Loop guards: never send back anything that came from WhatsApp
+	if frappe.flags.get("in_whatsapp_webhook"):
+		return False
+	if doc.get("is_bot_message") or doc.get("bot"):
+		return False
+	if _message_type(doc) not in FORWARDED_MESSAGE_TYPES:
+		return False
+	return bool(doc.channel_id)
+
+
+def format_whatsapp_body(sender_label: str, text: str | None) -> str:
+	"""`*Sender*:` and the text on the next line, or just `*Sender*` above an attachment with no caption."""
+	if text:
+		return "*{sender}*:\n{body}".format(sender=sender_label, body=text)
+	return "*{sender}*".format(sender=sender_label)
+
+
+def reach_out_template(sender_label: str, text: str | None, file_url: str | None = None) -> dict:
+	"""Template used when the 24-hour window is closed. An attachment's link is added when it is sent."""
+	if not text and file_url:
+		text = _("sent an image") if is_image(file_url) else _("sent a file")
+
+	return {
+		"content_sid": TEMPLATE_REACH_OUT_MESSAGE,
+		"content_variables": {
+			"agent_name": sender_label,
+			"agent_message": text or "",
+		},
+	}
+
+
 def validate_outbound_whatsapp(doc, method=None):
 	"""Prevent messages in a non-active Sales Order channel from being created."""
-	if frappe.flags.get("in_whatsapp_webhook"):
+	if not _is_staff_message(doc):
 		return
-	if doc.get("is_bot_message") or doc.get("bot"):
-		return
-	if doc.get("message_type") not in (None, "Text"):
-		return
-	if not doc.channel_id or not _clean(doc.get("text")):
+	# Raven inserts an upload as a File message first and attaches the file afterwards
+	if _message_type(doc) == "Text" and not _clean(doc.get("text")):
 		return
 
 	_get_sales_order_and_recipients(doc)
@@ -68,17 +108,30 @@ def validate_outbound_whatsapp(doc, method=None):
 
 def send_outbound_whatsapp(doc, method=None):
 	"""Raven Message after_insert: forward admin/technician messages to the customer's and realtors' WhatsApp."""
+	if not _is_staff_message(doc):
+		return
+	if _message_type(doc) != "Text" and not doc.get("file"):
+		return  # Raven attaches an upload's file after inserting it; see send_outbound_whatsapp_attachment
 
-	# Loop guards: never send back anything that came from WhatsApp
-	if frappe.flags.get("in_whatsapp_webhook"):
-		return
-	if doc.get("is_bot_message") or doc.get("bot"):
-		return
-	if doc.get("message_type") not in (None, "Text"):
+	_forward_staff_message(doc)
+
+
+def send_outbound_whatsapp_attachment(doc, method=None):
+	"""Raven Message on_update: forward an uploaded image or file once Raven has attached it."""
+	if not _is_staff_message(doc) or _message_type(doc) == "Text" or not doc.get("file"):
 		return
 
+	before = doc.get_doc_before_save()
+	if before is None or before.get("file"):
+		return  # new messages are handled by send_outbound_whatsapp; the file was already sent
+
+	_forward_staff_message(doc)
+
+
+def _forward_staff_message(doc):
 	body = _clean(doc.get("text"))
-	if not doc.channel_id or not body:
+	file_url = doc.get("file") if _message_type(doc) != "Text" else None
+	if not body and not file_url:
 		return
 
 	sales_order, customer, realtors = _get_sales_order_and_recipients(doc)
@@ -87,15 +140,8 @@ def send_outbound_whatsapp(doc, method=None):
 
 	sender = frappe.get_doc("User", doc.owner)
 	sender_name = (sender.first_name or sender.full_name or sender.name).strip()
-	body_ = "*{sender}*:\n{body}".format(sender=sender_name, body=body)
-
-	template = {
-		"content_sid": TEMPLATE_REACH_OUT_MESSAGE,
-		"content_variables": {
-			"agent_name": sender_name,
-			"agent_message": body,
-		},
-	}
+	body_ = format_whatsapp_body(sender_name, body)
+	template = reach_out_template(sender_name, body, file_url)
 
 	# The customer only gets here when this is (or can become) their active Sales Order.
 	# A realtor's replies go to whichever ticket last messaged them, so this becomes their active one.
@@ -115,7 +161,62 @@ def send_outbound_whatsapp(doc, method=None):
 			customer=recipient.name,
 			body=body_,
 			template=template,
+			file_url=file_url,
 		)
+
+
+def whatsapp_party_label(customer, sales_order) -> str:
+	"""How a customer or realtor is named on the other parties' WhatsApp: `Name (Customer)` or `Name (Realtor)`."""
+	name = (customer.customer_name or customer.name).strip()
+	role = _("Customer") if customer.name == sales_order.customer else _("Realtor")
+	return f"{name} ({role})"
+
+
+def relay_whatsapp_message_to_parties(sales_order_name: str, sender, messages: list):
+	"""Forward what one party sent on WhatsApp to the WhatsApp of the order's other parties.
+
+	`sender` is the Customer who wrote (the order's customer or a realtor). `messages` are the Raven
+	messages their WhatsApp message became, each with `name`, `text` and `file`. Realtors are switched
+	to this order so their reply comes back here. The customer is skipped when another order is their
+	active one, the same rule that stops staff messaging them from a non-active ticket.
+	"""
+	if not messages:
+		return
+
+	sales_order = frappe.get_doc("Sales Order", sales_order_name)
+	label = whatsapp_party_label(sender, sales_order)
+
+	for party in get_sales_order_parties(sales_order):
+		if party == sender.name:
+			continue
+
+		recipient = frappe.get_doc("Customer", party)
+		active_sales_order = recipient.custom_active_sales_order
+		if active_sales_order != sales_order.name:
+			if party == sales_order.customer and active_sales_order:
+				logger.info(
+					"Not relaying to Customer %s: their active Sales Order is %s, not %s",
+					party,
+					active_sales_order,
+					sales_order.name,
+				)
+				continue
+			set_active_sales_order(recipient, sales_order.name)
+
+		for message in messages:
+			text = _clean(message.get("text"))
+			file_url = message.get("file")
+			frappe.enqueue(
+				"spectrum_ps.spectrum_ps.doc_events.raven_message.deliver_to_whatsapp",
+				queue="short",
+				enqueue_after_commit=True,
+				message_id=message.get("name"),
+				sales_order=sales_order.name,
+				customer=party,
+				body=format_whatsapp_body(label, text),
+				template=reach_out_template(label, text, file_url),
+				file_url=file_url,
+			)
 
 
 def deliver_template_message_to_whatsapp(
@@ -170,8 +271,9 @@ def deliver_to_whatsapp(
 	customer,
 	body: str | None = None,
 	template: dict | None = None,
+	file_url: str | None = None,
 ):
-	"""Background job: send the message through Twilio."""
+	"""Background job: send the message (and its attachment, if any) through Twilio."""
 
 	key = f"spectrum_ps:raven_out:{message_id}:{customer}"
 	if frappe.cache.get_value(key):
@@ -186,6 +288,22 @@ def deliver_to_whatsapp(
 		)
 		return
 
+	media_url = None
+	if file_url:
+		media_url = get_public_media_url(file_url)
+		if not media_url:
+			frappe.log_error(
+				title="Raven → WhatsApp: attachment could not be shared",
+				message=f"File: {file_url}\nMessage: {message_id}\nCustomer: {customer}",
+			)
+		elif template:
+			# Outside the 24-hour window the template carries a link to the attachment instead
+			variables = dict(template.get("content_variables") or {})
+			variables["agent_message"] = " ".join(
+				part for part in (variables.get("agent_message"), media_url) if part
+			)
+			template = {**template, "content_variables": variables}
+
 	logger.info(f"Sending WhatsApp message to customer {customer} with mobile no. {mobile}")
 
 	try:
@@ -193,6 +311,7 @@ def deliver_to_whatsapp(
 			to=mobile,
 			body=body,
 			template=template,
+			media_url=media_url,
 		)
 	except Exception:
 		frappe.log_error(

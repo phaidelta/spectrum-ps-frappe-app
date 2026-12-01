@@ -192,6 +192,7 @@ doc_events = {
 	"Raven Message": {
 		"before_insert": "spectrum_ps.spectrum_ps.doc_events.raven_message.validate_outbound_whatsapp",
 		"after_insert": "spectrum_ps.spectrum_ps.doc_events.raven_message.send_outbound_whatsapp",
+		"on_update": "spectrum_ps.spectrum_ps.doc_events.raven_message.send_outbound_whatsapp_attachment",
 	},
 	"Raven User": {
 		"after_insert": "spectrum_ps.spectrum_ps.doc_events.raven_user.add_to_workspace",
