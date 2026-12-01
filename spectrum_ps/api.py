@@ -76,6 +76,8 @@ def _normalize_phone(phone_number):
 		raise ValueError(f"Invalid phone number: '{phone_number}'")
 
 	return f"+{code}{digits}"
+
+
 def _clean_source(value) -> str:
 	"""Redirect source compare without surrounding spaces or slashes, ignore case."""
 	return (value or "").strip().strip("/").lower()
