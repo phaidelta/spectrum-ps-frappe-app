@@ -170,6 +170,15 @@ Order has no channel, and System Manager users are retained.
 
 ## Installation and Migration
 
+Before any fixtures load, the app widens the core `Notification.subject`
+field to 500 characters (`setup_notification_subject_length`), because the
+Jinja subjects in `fixtures/notification.json` exceed the default 140. It adds
+a `length` Property Setter and runs `updatedb` so the database column is
+altered too; a Property Setter alone does not change the column. Frappe
+imports fixtures after `after_install` on install but before `after_migrate`
+on migrate, so this runs in `after_install` and in `before_migrate`. A length
+already set higher (for example via Customize Form) is left alone.
+
 Both `after_install` and `after_migrate` call `spectrum_ps.setup.run_setup`.
 This setup is intended to be repeatable:
 

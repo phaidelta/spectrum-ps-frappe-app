@@ -111,6 +111,7 @@ after_install = "spectrum_ps.setup.after_install"
 # before_app_uninstall = "spectrum_ps.utils.before_app_uninstall"
 # after_app_uninstall = "spectrum_ps.utils.after_app_uninstall"
 
+before_migrate = "spectrum_ps.setup.before_migrate"
 after_migrate = "spectrum_ps.setup.after_migrate"
 
 # Build
