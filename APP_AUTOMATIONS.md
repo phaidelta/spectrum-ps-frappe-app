@@ -210,6 +210,23 @@ Order has no channel, and System Manager users are retained.
 - Errors while preparing/queuing the message are caught and written to the
   error log; they do not prevent invoice submission.
 
+`Payment Entry.on_submit` calls
+`spectrum_ps.spectrum_ps.doc_events.payment_entry.on_payment_entry_submit`.
+
+- Only payments received (`payment_type` `Receive`) from a Customer are handled.
+- The ticket is a Sales Order the payment references directly, otherwise the
+  first Sales Order on a referenced Sales Invoice's items. Without one, log and
+  skip.
+- Queue the `TEMPLATE_PAYMENT_RECEIVED` WhatsApp template to the paying Customer
+  with `customer_name`, `amount` (formatted in the paid-from currency),
+  `order_id` and `payment_link`, a PDF link to the Payment Entry that opens
+  without a login (Document Share Key). Realtors are not sent payments. While
+  the template ID is empty, log an error and skip.
+- Post a System message in the ticket channel noting the WhatsApp notification
+  and its recipient.
+- Errors while preparing/queuing the message are caught and written to the
+  error log; they do not prevent the payment from being submitted.
+
 `Raven User.after_insert` and `Raven User.on_trash` manage membership in the
 `Customer communications` Raven Workspace via
 `spectrum_ps.spectrum_ps.doc_events.raven_user`.
