@@ -45,7 +45,13 @@ def send_message_with_fallback(
 	freeform_text: str | None = None,
 	template: dict | None = None,
 	media_url: str | None = None,
+	on_template_fallback=None,
 ):
+	"""Send free-form, falling back to `template` when the 24-hour window is closed.
+
+	`on_template_fallback`, if given, is called after the template is sent in place of the free-form
+	message, e.g. to hold an attachment until the customer replies.
+	"""
 	try:
 		if freeform_text is not None or media_url:
 			# 1. Attempt to send the free-form message (with its attachment, if any)
@@ -67,7 +73,10 @@ def send_message_with_fallback(
 			if template is not None:
 				print("24-hour window closed. Falling back to template message...")
 
-				return send_template_message(client, from_whatsapp, to_number, template)
+				sent_message = send_template_message(client, from_whatsapp, to_number, template)
+				if on_template_fallback is not None:
+					on_template_fallback()
+				return sent_message
 			else:
 				print("24-hour window closed, but not fallback Template sid provided. Skipping message...")
 				return
@@ -123,6 +132,7 @@ def send_whatsapp_message(
 	to_number: str | None = None,
 	template: dict | None = None,
 	media_url: str | None = None,
+	on_template_fallback=None,
 ) -> str | None:
 	"""Send an outbound WhatsApp message via Twilio REST API.
 
@@ -153,6 +163,7 @@ def send_whatsapp_message(
 		freeform_text=body,
 		template=template,
 		media_url=media_url,
+		on_template_fallback=on_template_fallback,
 	)
 
 	if message is not None:

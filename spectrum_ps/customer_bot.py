@@ -136,4 +136,11 @@ def handle_incoming_message(form_data, customer) -> str | None:
 			case "btn_order_technician_assigned_continue":
 				return ""
 			case "btn_reach_out_continue":
+				# The window is open again: send any images or files held back while it was closed
+				frappe.enqueue(
+					"spectrum_ps.spectrum_ps.doc_events.raven_message.send_pending_attachments",
+					queue="short",
+					enqueue_after_commit=True,
+					customer=customer.name,
+				)
 				return ""

@@ -98,7 +98,11 @@ class TestStaffAttachmentsToWhatsApp(IntegrationTestCase):
 		)
 		self.assertFalse(self._forward(raven_message.send_outbound_whatsapp, doc).called)
 
-	def test_delivery_sends_the_media_link_and_adds_it_to_the_template(self):
+	def test_attachment_with_caption_says_so_in_the_template(self):
+		template = raven_message.reach_out_template("Sam", "Before photo", "/private/files/a.jpg")
+		self.assertEqual(template["content_variables"]["agent_message"], "Before photo (sent an image)")
+
+	def test_delivery_sends_the_media_link(self):
 		template = raven_message.reach_out_template("Sam", None, "/private/files/a.pdf")
 		with (
 			patch.object(raven_message.frappe.cache, "get_value", return_value=None),
@@ -118,11 +122,53 @@ class TestStaffAttachmentsToWhatsApp(IntegrationTestCase):
 
 		kwargs = send.call_args.kwargs
 		self.assertEqual(kwargs["media_url"], "https://x/m?token=t")
-		self.assertEqual(
-			kwargs["template"]["content_variables"]["agent_message"], "sent a file https://x/m?token=t"
-		)
-		# The shared template dict passed to every recipient is not modified
-		self.assertEqual(template["content_variables"]["agent_message"], "sent a file")
+		self.assertEqual(kwargs["template"], template)
+		self.assertIsNotNone(kwargs["on_template_fallback"])
+
+	def test_attachment_is_held_when_window_is_closed_and_sent_after_continue(self):
+		cache = {}
+		with (
+			patch.object(raven_message.frappe.cache, "get_value", side_effect=cache.get),
+			patch.object(
+				raven_message.frappe.cache,
+				"set_value",
+				side_effect=lambda key, value, **kwargs: cache.__setitem__(key, value),
+			),
+			patch.object(
+				raven_message.frappe.cache, "delete_value", side_effect=lambda key: cache.pop(key, None)
+			),
+			patch.object(raven_message.frappe.db, "get_value", return_value="+15550001111"),
+			patch.object(raven_message, "get_public_media_url", return_value="https://x/m?token=t"),
+			patch.object(raven_message, "send_whatsapp_message") as send,
+		):
+			# Twilio says the window is closed: the template goes out and the fallback callback runs
+			send.side_effect = lambda **kwargs: kwargs["on_template_fallback"]() or "SM-TEMPLATE"
+			raven_message.deliver_to_whatsapp(
+				"MSG-6",
+				"TKT-0001",
+				"CUST-A",
+				body="*Sam*",
+				template=raven_message.reach_out_template("Sam", None, "/private/files/a.jpg"),
+				file_url="/private/files/a.jpg",
+			)
+
+			send.reset_mock(side_effect=True)
+			send.return_value = "SM-MEDIA"
+			raven_message.send_pending_attachments("CUST-A")
+			raven_message.send_pending_attachments("CUST-A")  # nothing left the second time
+
+		send.assert_called_once_with(to="+15550001111", body="*Sam*", media_url="https://x/m?token=t")
+
+	def test_continue_button_sends_held_attachments(self):
+		customer = make_customer("CUST-A")
+		with patch.object(customer_bot.frappe, "enqueue") as enqueue:
+			response = customer_bot.handle_incoming_message(
+				{"ButtonPayload": "btn_reach_out_continue"}, customer
+			)
+
+		self.assertEqual(response, "")
+		self.assertEqual(enqueue.call_args.kwargs["customer"], "CUST-A")
+		self.assertTrue(enqueue.call_args.args[0].endswith("send_pending_attachments"))
 
 
 class TestWhatsAppAttachmentsToRaven(IntegrationTestCase):

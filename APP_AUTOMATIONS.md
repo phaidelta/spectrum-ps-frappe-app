@@ -186,9 +186,12 @@ Order has no channel, and System Manager users are retained.
 - Images and files are sent as a WhatsApp attachment (`media_url`). Twilio
   fetches the file itself: public files are linked directly; private files (all
   Raven uploads) get a random token, valid for 7 days, served by
-  `spectrum_ps.api.whatsapp_media`. When the 24-hour window is closed, the
-  reach-out template is used instead, with the caption (or "sent an image" /
-  "sent a file") followed by that link.
+  `spectrum_ps.api.whatsapp_media`. When the 24-hour window is closed, only the
+  reach-out template is sent, with the caption and "(sent an image)" / "(sent a
+  file)" as its message. The attachment is held in the cache per recipient for
+  as long as its link works (7 days). When the recipient taps the template's
+  continue button (`btn_reach_out_continue`), `send_pending_attachments` sends
+  every held attachment as a normal WhatsApp message.
 - Delivery is performed asynchronously. Missing phone numbers, attachments that
   cannot be shared and Twilio failures are recorded in the error log; a cache
   key per message and recipient prevents duplicate delivery.
