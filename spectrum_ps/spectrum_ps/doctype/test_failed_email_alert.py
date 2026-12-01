@@ -102,8 +102,8 @@ class TestAddErrorToFailedEmailAlert(IntegrationTestCase):
 
 
 class TestEmailQueueOverride(IntegrationTestCase):
-	def test_email_queue_uses_the_app_controller(self):
-		self.assertIs(frappe.get_controller("Email Queue"), SpectrumEmailQueue)
+	def test_email_queue_controller_is_extended(self):
+		self.assertTrue(issubclass(frappe.get_controller("Email Queue"), SpectrumEmailQueue))
 
 	def test_failed_send_alert_includes_error(self):
 		"""Mirror Frappe's order: the alert is inserted, then status Error and the error are written."""

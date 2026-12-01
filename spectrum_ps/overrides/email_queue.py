@@ -5,13 +5,13 @@ inserts a Notification Log (type Alert, document_type "Email Queue") through
 notify_failed_email(), and only afterwards writes status "Error" and the traceback
 with EmailQueue.update_status() -> update_db(), which uses frappe.db.set_value. So the
 alert is inserted before the error exists on the queue, and no doc_events fire for the
-error write. Overriding update_db is the one place that sees both.
+error write. update_db is the one call that sees both, so this class is registered
+through extend_doctype_class and wraps it; Frappe puts it ahead of EmailQueue in the MRO.
 """
 
 import re
 
 import frappe
-from frappe.email.doctype.email_queue.email_queue import EmailQueue
 from frappe.utils import strip_html_tags
 
 ERROR_LABEL = "Error:"
@@ -21,7 +21,7 @@ MAX_ERROR_LENGTH = 300
 EXCEPTION_LINE = re.compile(r"^[A-Za-z_][\w.]*:\s*(?P<message>.*)$")
 
 
-class SpectrumEmailQueue(EmailQueue):
+class SpectrumEmailQueue:
 	def update_db(self, commit=False, **kwargs):
 		if kwargs.get("status") == "Error" and kwargs.get("error"):
 			add_error_to_failed_email_alert(self.name, kwargs["error"])

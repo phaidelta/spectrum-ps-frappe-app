@@ -156,8 +156,8 @@ after_migrate = "spectrum_ps.setup.after_migrate"
 # 	}
 # }
 
-override_doctype_class = {
-	"Email Queue": "spectrum_ps.overrides.email_queue.SpectrumEmailQueue",
+extend_doctype_class = {
+	"Email Queue": ["spectrum_ps.overrides.email_queue.SpectrumEmailQueue"],
 }
 
 doc_events = {

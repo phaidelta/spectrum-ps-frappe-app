@@ -198,14 +198,14 @@ Order has no channel, and System Manager users are retained.
 
 ## Failed Email Alerts
 
-`override_doctype_class` replaces the core `Email Queue` controller with
-`spectrum_ps.overrides.email_queue.SpectrumEmailQueue`, which adds the reason
-to Frappe's "Failed to send email with subject: ..." alert.
+`extend_doctype_class` adds `spectrum_ps.overrides.email_queue.SpectrumEmailQueue`
+to the core `Email Queue` controller (ahead of it in the MRO), which adds the
+reason to Frappe's "Failed to send email with subject: ..." alert.
 
 - Frappe inserts that Notification Log (type `Alert`, `document_type`
   `Email Queue`, `document_name` the queue) before it writes status `Error` and
   the traceback, and it writes them with `frappe.db.set_value`, so no
-  `doc_events` fire. The override hooks `update_db`, the one call that carries
+  `doc_events` fire. The extension wraps `update_db`, the one call that carries
   both the new status and the error.
 - When `update_db` sets status `Error` with an `error`, the newest Alert linked
   to that queue gets ` Error: <message>` appended to its `subject` and `title`
