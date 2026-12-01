@@ -34,7 +34,7 @@
     "show_full_number": 0,
     "show_percentage_stats": 1,
     "stats_time_interval": "Weekly",
-    "filters_json": "[[\"Sales Order\",\"custom_ticket_status\",\"=\",\"In Progress\"]]",
+    "filters_json": "[[\"Sales Order\",\"custom_ticket_status\",\"in\",[\"Assigned\",\"Accepted\",\"In Progress\",\"Resolved\"]]]",
     "dynamic_filters_json": "[]"
   },
   {
@@ -53,7 +53,7 @@
     "show_full_number": 0,
     "show_percentage_stats": 1,
     "stats_time_interval": "Weekly",
-    "filters_json": "[[\"Sales Order\",\"custom_ticket_status\",\"=\",\"Resolved\"]]",
+    "filters_json": "[[\"Sales Order\",\"custom_ticket_status\",\"in\",[\"Completed\",\"Paid\"]]]",
     "dynamic_filters_json": "[]"
   }
 ]
