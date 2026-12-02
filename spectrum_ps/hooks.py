@@ -179,8 +179,12 @@ doc_events = {
 		"on_update": [
 			"spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order",
 			"spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
+			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_sales_order_update",
 		],
-		"on_update_after_submit": "spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
+		"on_update_after_submit": [
+			"spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
+			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_sales_order_update",
+		],
 		"before_validate": "spectrum_ps.spectrum_ps.doc_events.sales_order.before_validate",
 	},
 	"User": {"on_update": "spectrum_ps.spectrum_ps.doc_events.user.check_and_add_role"},
@@ -191,6 +195,9 @@ doc_events = {
 	},
 	"Sales Invoice": {
 		"on_submit": "spectrum_ps.spectrum_ps.doc_events.sales_invoice.on_sales_invoice_submit"
+	},
+	"Payment Entry": {
+		"on_submit": "spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_payment_entry_submit",
 	},
 	"Raven Message": {
 		"before_insert": "spectrum_ps.spectrum_ps.doc_events.raven_message.validate_outbound_whatsapp",

@@ -165,6 +165,33 @@ Customer or a Realtor.
 - Delete the linked Raven Channel if it exists. Missing channel links or
   already-deleted channels are logged and skipped.
 
+## Payments and Paid Tickets
+
+`Payment Entry.on_submit` calls
+`spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_payment_entry_submit`, and
+`Sales Order.on_update` and `Sales Order.on_update_after_submit` call
+`spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_sales_order_update`.
+
+- The `Track status` workflow only allows `Completed -> Paid` (action
+  `Payment`), so a ticket moves to `Paid` as soon as it is `Completed` and paid
+  for, whichever happens last.
+- On submit of a Payment Entry that receives money from a Customer, find the
+  tickets it is for: Sales Orders it references directly, and Sales Orders on
+  the items of Sales Invoices it references. On a ticket's transition into
+  `Completed`, check that ticket.
+- Each check runs as a background job after the transaction commits
+  (`move_ticket_to_paid_if_ready`). It does nothing unless the ticket is
+  currently `Completed`, a submitted Payment Entry references the ticket or one
+  of its invoices, and the ticket has at least one submitted, non-return Sales
+  Invoice with no submitted invoice left with an outstanding amount. A partial
+  payment therefore waits for the rest.
+- When those hold, apply the `Payment` workflow action as the configured
+  System Manager user (`spectrum_ps_system_manager`), so workflow rules still
+  apply, and post a System message in the ticket channel. Errors are logged
+  and the ticket is left as it was.
+- Admins can still apply `Payment` by hand. Cancelling a Payment Entry does not
+  move a ticket out of `Paid`.
+
 ## ToDo Assignments
 
 `ToDo.after_insert` calls
