@@ -64,7 +64,7 @@ first listed email becomes the default when none is set. `raven_bot` and
 A Sales Order's parties are its `customer` plus every Realtor linked in the
 `custom_other_linked_customers` table (label "Realtors", child doctype
 `Sales Order Linked Customers`). Each row has `link` (the Realtor),
-`realtor_name` (fetched), `email_id` and `realtor_information`. `email_id` is
+`realtor_name` and `mobile_no` (fetched), `email_id` and `realtor_information`. `email_id` is
 the email to use for that realtor on that order; it defaults to the Realtor's
 `email_id` when left empty. `get_sales_order_realtor_emails` returns them.
 
@@ -365,6 +365,9 @@ Address and Sales Order together.
   `realtor_information`. Duplicate Realtors are skipped. Realtors are written
   without a permission check; the Sales Order insert in the same request checks
   permissions and rolls them back on failure.
+- `spectrum_ps.api.get_or_create_realtor` (logged in, POST) applies the same
+  find-or-create rules to one realtor and returns its row. The admin UI uses it
+  when creating a ticket. It requires create permission on Realtor.
 - The Sales Order is created with priority `Low`, ticket status `New`, notes
   from `order.notes` or `order.custom_notes`, and a delivery date 7 days after
   the transaction date when not given.

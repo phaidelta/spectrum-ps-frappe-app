@@ -541,6 +541,18 @@ def _get_or_create_realtor(realtor: str | dict) -> dict:
 	}
 
 
+@frappe.whitelist(methods=["POST"])
+def get_or_create_realtor(realtor: str | dict) -> dict:
+	"""Find (by mobile number) or create a Realtor and return the Sales Order realtors row for it.
+
+	Used by the admin UI when it creates a ticket. Same rules as `create_sales_order`'s `realtor`.
+	"""
+	if not frappe.has_permission(REALTOR_DOCTYPE, "create"):
+		frappe.throw(_("Not permitted to create realtors"), frappe.PermissionError)
+
+	return _get_or_create_realtor(_parse_realtor(realtor))
+
+
 def _parse_realtor(value):
 	"""`realtor` may arrive as a JSON string (object or list) or as a plain Realtor ID."""
 	if isinstance(value, str):

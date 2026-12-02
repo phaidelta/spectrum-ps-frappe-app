@@ -413,6 +413,25 @@ class TestCreateSalesOrderRealtors(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			api._get_or_create_realtor({"realtorName": "Riley", "realtorCell": "abc"})
 
+	def test_get_or_create_realtor_needs_create_permission(self):
+		with (
+			patch.object(api.frappe, "has_permission", return_value=False),
+			patch.object(api, "_get_or_create_realtor") as get_or_create,
+			self.assertRaises(frappe.PermissionError),
+		):
+			api.get_or_create_realtor('{"realtorCell": "+15550001111"}')
+
+		get_or_create.assert_not_called()
+
+	def test_get_or_create_realtor_parses_the_details(self):
+		with (
+			patch.object(api.frappe, "has_permission", return_value=True),
+			patch.object(api, "_get_or_create_realtor", return_value={"link": "RLT-1"}) as get_or_create,
+		):
+			self.assertEqual(api.get_or_create_realtor('{"realtorCell": "+15550001111"}'), {"link": "RLT-1"})
+
+		get_or_create.assert_called_once_with({"realtorCell": "+15550001111"})
+
 	def test_unknown_realtor_id_is_rejected(self):
 		with (
 			patch.object(api.frappe.db, "exists", return_value=False),
