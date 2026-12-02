@@ -5,6 +5,10 @@ from frappe.tests import IntegrationTestCase
 
 from spectrum_ps.spectrum_ps.doctype.realtor import realtor as realtor_module
 
+# These tests build Realtor documents in memory. Creating test records for the linked Sales Order (and,
+# through it, ERPNext stock documents) is unnecessary and fails on a bare test site.
+IGNORE_TEST_RECORD_DEPENDENCIES = ["Sales Order", "Raven Bot"]
+
 
 def make_realtor(**fields):
 	return frappe.get_doc(
