@@ -269,7 +269,7 @@ fixtures = [
 	},
 	{
 		"dt": "Dashboard Chart",
-		"filters": [["name","in", ["Ticket by Status", "Ticket Over Time", "Payments Revenue Over Time"]]],
+		"filters": [["name", "in", ["Ticket by Status", "Ticket Over Time", "Payments Revenue Over Time"]]],
 	},
 	{
 		"dt": "Dashboard",
