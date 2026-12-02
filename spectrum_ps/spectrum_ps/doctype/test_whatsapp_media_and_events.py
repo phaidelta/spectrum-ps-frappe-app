@@ -9,8 +9,17 @@ from spectrum_ps.spectrum_ps.doc_events import raven_message, sales_invoice, sal
 
 
 def make_customer(name, customer_name=None, active_sales_order=None):
-	return SimpleNamespace(
-		name=name, customer_name=customer_name or name, custom_active_sales_order=active_sales_order
+	return frappe._dict(
+		doctype="Customer",
+		name=name,
+		customer_name=customer_name or name,
+		custom_active_sales_order=active_sales_order,
+	)
+
+
+def make_realtor(name, realtor_name=None, active_sales_order=None):
+	return frappe._dict(
+		doctype="Realtor", name=name, realtor_name=realtor_name or name, active_sales_order=active_sales_order
 	)
 
 
@@ -168,7 +177,23 @@ class TestStaffAttachmentsToWhatsApp(IntegrationTestCase):
 
 		self.assertEqual(response, "")
 		self.assertEqual(enqueue.call_args.kwargs["customer"], "CUST-A")
+		self.assertEqual(enqueue.call_args.kwargs["party_doctype"], "Customer")
 		self.assertTrue(enqueue.call_args.args[0].endswith("send_pending_attachments"))
+
+	def test_realtor_held_attachments_are_kept_apart_from_a_customer_with_the_same_id(self):
+		cache = {}
+		with (
+			patch.object(raven_message.frappe.cache, "get_value", side_effect=cache.get),
+			patch.object(
+				raven_message.frappe.cache,
+				"set_value",
+				side_effect=lambda key, value, **kwargs: cache.__setitem__(key, value),
+			),
+		):
+			raven_message.hold_pending_attachment("X-1", "https://x/1", "*Sam*", "Realtor")
+			raven_message.hold_pending_attachment("X-1", "https://x/2", "*Sam*", "Customer")
+
+		self.assertEqual(len(cache), 2)
 
 
 class TestWhatsAppAttachmentsToRaven(IntegrationTestCase):
@@ -235,13 +260,13 @@ class TestRelayBetweenParties(IntegrationTestCase):
 			name="TKT-0001",
 			customer=so_customer,
 			custom_other_linked_customers=[
-				frappe._dict(link=name) for name in parties if name != so_customer
+				frappe._dict(link=doc.name) for doc in parties if doc.doctype == "Realtor"
 			],
 		)
-		docs = {name: doc for name, doc in parties.items()}
+		docs = {(doc.doctype, doc.name): doc for doc in parties}
 
 		def get_doc(doctype, name):
-			return so if doctype == "Sales Order" else docs[name]
+			return so if doctype == "Sales Order" else docs[(doctype, name)]
 
 		messages = [frappe._dict(name="RM-1", text="<p>Gate code 1234</p>", file=None)]
 		with (
@@ -252,36 +277,48 @@ class TestRelayBetweenParties(IntegrationTestCase):
 			raven_message.relay_whatsapp_message_to_parties("TKT-0001", sender, messages)
 		return enqueue, set_active
 
+	@staticmethod
+	def _recipients(enqueue):
+		return [(c.kwargs["party_doctype"], c.kwargs["customer"]) for c in enqueue.call_args_list]
+
 	def test_realtor_message_reaches_customer_and_other_realtors_with_label(self):
-		realtor = make_customer("REALTOR-1", "Jane Doe", "TKT-0001")
-		other_realtor = make_customer("REALTOR-2", "Bob Roe", "TKT-0009")
-		parties = {
-			"CUST-A": make_customer("CUST-A", "Ann Lee", "TKT-0001"),
-			"REALTOR-1": realtor,
-			"REALTOR-2": other_realtor,
-		}
+		realtor = make_realtor("RLT-1", "Jane Doe", "TKT-0001")
+		other_realtor = make_realtor("RLT-2", "Bob Roe", "TKT-0009")
+		parties = [make_customer("CUST-A", "Ann Lee", "TKT-0001"), realtor, other_realtor]
 
 		enqueue, set_active = self._relay(realtor, parties)
 
-		self.assertEqual([c.kwargs["customer"] for c in enqueue.call_args_list], ["CUST-A", "REALTOR-2"])
+		self.assertEqual(self._recipients(enqueue), [("Customer", "CUST-A"), ("Realtor", "RLT-2")])
 		self.assertEqual(enqueue.call_args.kwargs["body"], "*Jane Doe (Realtor)*:\nGate code 1234")
 		self.assertEqual(
 			enqueue.call_args.kwargs["template"]["content_variables"]["agent_name"], "Jane Doe (Realtor)"
 		)
 		set_active.assert_called_once_with(other_realtor, "TKT-0001")
 
-	def test_customer_message_is_labelled_customer(self):
+	def test_customer_message_reaches_every_realtor_labelled_customer(self):
 		customer = make_customer("CUST-A", "Ann Lee", "TKT-0001")
-		parties = {"CUST-A": customer, "REALTOR-1": make_customer("REALTOR-1", "Jane", "TKT-0001")}
+		parties = [
+			customer,
+			make_realtor("RLT-1", "Jane", "TKT-0001"),
+			make_realtor("RLT-2", "Bob", "TKT-0001"),
+		]
 
 		enqueue, _ = self._relay(customer, parties)
 
-		self.assertEqual(enqueue.call_args.kwargs["customer"], "REALTOR-1")
+		self.assertEqual(self._recipients(enqueue), [("Realtor", "RLT-1"), ("Realtor", "RLT-2")])
 		self.assertTrue(enqueue.call_args.kwargs["body"].startswith("*Ann Lee (Customer)*"))
 
+	def test_realtor_with_the_same_id_as_the_customer_is_still_a_separate_party(self):
+		customer = make_customer("SAME", "Ann", "TKT-0001")
+		realtor = make_realtor("SAME", "Jane", "TKT-0001")
+
+		enqueue, _ = self._relay(realtor, [customer, realtor], so_customer="SAME")
+
+		self.assertEqual(self._recipients(enqueue), [("Customer", "SAME")])
+
 	def test_customer_on_another_active_ticket_is_skipped(self):
-		realtor = make_customer("REALTOR-1", "Jane", "TKT-0001")
-		parties = {"CUST-A": make_customer("CUST-A", "Ann", "TKT-0007"), "REALTOR-1": realtor}
+		realtor = make_realtor("RLT-1", "Jane", "TKT-0001")
+		parties = [make_customer("CUST-A", "Ann", "TKT-0007"), realtor]
 
 		enqueue, set_active = self._relay(realtor, parties)
 
@@ -352,16 +389,21 @@ class TestEventNotifications(IntegrationTestCase):
 		doc = frappe._dict(
 			name="TKT-0001",
 			customer="CUST-A",
-			custom_other_linked_customers=[frappe._dict(link="REALTOR-1")],
+			custom_other_linked_customers=[frappe._dict(link="RLT-1")],
 		)
-		names = {"CUST-A": "Ann Lee", "REALTOR-1": "Jane Doe"}
+		names = {("Customer", "CUST-A"): "Ann Lee", ("Realtor", "RLT-1"): "Jane Doe"}
 		with (
-			patch.object(sales_order, "_get_customer_name", side_effect=names.get),
-			patch.object(sales_order, "enqueue_outbound_sales_order_whatsapp_template"),
+			patch.object(sales_order, "_get_party_name", side_effect=lambda dt, name: names[(dt, name)]),
+			patch.object(sales_order, "enqueue_outbound_sales_order_whatsapp_template") as enqueue,
 			patch.object(sales_order, "post_ticket_system_message") as note,
 		):
 			sales_order._enqueue_template_to_parties(doc, "HX1", "MID", {}, event_label="Ticket completed")
 
+		self.assertEqual(
+			[(c.kwargs["party_doctype"], c.args[1]) for c in enqueue.call_args_list],
+			[("Customer", "CUST-A"), ("Realtor", "RLT-1")],
+		)
+		self.assertEqual(enqueue.call_args.kwargs["content_variables"]["customer_name"], "Jane Doe")
 		text = note.call_args.args[1]
 		self.assertIn("Ticket completed", text)
 		self.assertIn("Ann Lee (Customer), Jane Doe (Realtor)", text)

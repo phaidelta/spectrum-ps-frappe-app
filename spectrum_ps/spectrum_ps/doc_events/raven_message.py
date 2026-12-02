@@ -10,6 +10,11 @@ from spectrum_ps.context_managers import as_user
 from spectrum_ps.integrations.twilio import send_whatsapp_message, send_whatsapp_template_message
 from spectrum_ps.logger import get_logger
 from spectrum_ps.messaging import (
+	CUSTOMER_DOCTYPE,
+	REALTOR_DOCTYPE,
+	get_party_active_sales_order,
+	get_party_display_name,
+	get_party_role_label,
 	get_sales_order_by_raven_channel,
 	get_sales_order_parties,
 	get_sales_order_realtors,
@@ -37,7 +42,7 @@ def _get_sales_order_and_recipients(doc):
 	if not sales_order:
 		return None, None, []
 
-	customer = frappe.get_doc("Customer", sales_order.customer)
+	customer = frappe.get_doc(CUSTOMER_DOCTYPE, sales_order.customer)
 	active_sales_order = customer.custom_active_sales_order
 	if active_sales_order and active_sales_order != sales_order.name:
 		frappe.throw(
@@ -47,7 +52,7 @@ def _get_sales_order_and_recipients(doc):
 		)
 
 	realtors = [
-		frappe.get_doc("Customer", realtor)
+		frappe.get_doc(REALTOR_DOCTYPE, realtor)
 		for realtor in get_sales_order_realtors(frappe.get_doc("Sales Order", sales_order.name))
 	]
 
@@ -151,7 +156,7 @@ def _forward_staff_message(doc):
 	# A realtor's replies go to whichever ticket last messaged them, so this becomes their active one.
 	recipients = [customer, *realtors]
 	for recipient in recipients:
-		if recipient.custom_active_sales_order != sales_order.name:
+		if get_party_active_sales_order(recipient) != sales_order.name:
 			set_active_sales_order(recipient, sales_order.name)
 
 		# Send in a background job so Raven stays fast and a Twilio error
@@ -163,41 +168,41 @@ def _forward_staff_message(doc):
 			message_id=doc.name,
 			sales_order=sales_order.name,
 			customer=recipient.name,
+			party_doctype=recipient.doctype,
 			body=body_,
 			template=template,
 			file_url=file_url,
 		)
 
 
-def whatsapp_party_label(customer, sales_order) -> str:
-	"""How a customer or realtor is named on the other parties' WhatsApp: `Name (Customer)` or `Name (Realtor)`."""
-	name = (customer.customer_name or customer.name).strip()
-	role = _("Customer") if customer.name == sales_order.customer else _("Realtor")
-	return f"{name} ({role})"
+def whatsapp_party_label(party) -> str:
+	"""How a Customer or Realtor is named on the other parties' WhatsApp: `Name (Customer)` or `Name (Realtor)`."""
+	return f"{get_party_display_name(party)} ({get_party_role_label(party.doctype)})"
 
 
 def relay_whatsapp_message_to_parties(sales_order_name: str, sender, messages: list):
-	"""Forward what one party sent on WhatsApp to the WhatsApp of the order's other parties.
+	"""Forward what one party sent on WhatsApp to the WhatsApp of every other party on the order.
 
-	`sender` is the Customer who wrote (the order's customer or a realtor). `messages` are the Raven
-	messages their WhatsApp message became, each with `name`, `text` and `file`. Realtors are switched
-	to this order so their reply comes back here. The customer is skipped when another order is their
-	active one, the same rule that stops staff messaging them from a non-active ticket.
+	Everyone on the Sales Order (its Customer and all its Realtors) is in one group conversation.
+	`sender` is the Customer or Realtor document who wrote. `messages` are the Raven messages their
+	WhatsApp message became, each with `name`, `text` and `file`. Realtors are switched to this order so
+	their reply comes back here. The customer is skipped when another order is their active one, the
+	same rule that stops staff messaging them from a non-active ticket.
 	"""
 	if not messages:
 		return
 
 	sales_order = frappe.get_doc("Sales Order", sales_order_name)
-	label = whatsapp_party_label(sender, sales_order)
+	label = whatsapp_party_label(sender)
 
-	for party in get_sales_order_parties(sales_order):
-		if party == sender.name:
+	for party_doctype, party in get_sales_order_parties(sales_order):
+		if (party_doctype, party) == (sender.doctype, sender.name):
 			continue
 
-		recipient = frappe.get_doc("Customer", party)
-		active_sales_order = recipient.custom_active_sales_order
+		recipient = frappe.get_doc(party_doctype, party)
+		active_sales_order = get_party_active_sales_order(recipient)
 		if active_sales_order != sales_order.name:
-			if party == sales_order.customer and active_sales_order:
+			if party_doctype == CUSTOMER_DOCTYPE and active_sales_order:
 				logger.info(
 					"Not relaying to Customer %s: their active Sales Order is %s, not %s",
 					party,
@@ -217,6 +222,7 @@ def relay_whatsapp_message_to_parties(sales_order_name: str, sender, messages: l
 				message_id=message.get("name"),
 				sales_order=sales_order.name,
 				customer=party,
+				party_doctype=party_doctype,
 				body=format_whatsapp_body(label, text),
 				template=reach_out_template(label, text, file_url),
 				file_url=file_url,
@@ -224,9 +230,12 @@ def relay_whatsapp_message_to_parties(sales_order_name: str, sender, messages: l
 
 
 def deliver_template_message_to_whatsapp(
-	template_id, customer, content_variables, sales_order, message_id, **kwargs
+	template_id, customer, content_variables, sales_order, message_id, party_doctype="Customer", **kwargs
 ):
-	"""Background job: send an approved WhatsApp template through Twilio."""
+	"""Background job: send an approved WhatsApp template through Twilio.
+
+	`customer` is the recipient's document name and `party_doctype` its doctype (Customer or Realtor).
+	"""
 
 	if not template_id:
 		frappe.log_error(
@@ -243,20 +252,22 @@ def deliver_template_message_to_whatsapp(
 		return
 
 	# TODO need to add technician to teh key?
-	key = f"spectrum_ps:template_out:{sales_order or customer}:{customer}:{template_id}:{message_id}"
+	key = f"spectrum_ps:template_out:{sales_order or customer}:{party_doctype}:{customer}:{template_id}:{message_id}"
 	if frappe.cache.get_value(key):
 		return  # already delivered
 
-	mobile = (frappe.db.get_value("Customer", customer, "mobile_no") or "").strip()
+	mobile = (frappe.db.get_value(party_doctype, customer, "mobile_no") or "").strip()
 
 	if not mobile:
 		frappe.log_error(
-			title="WhatsApp template: customer has no mobile_no",
-			message=f"Customer: {customer}\nSales Order: {sales_order}\nTemplate:{template_id}",
+			title=f"WhatsApp template: {party_doctype.lower()} has no mobile_no",
+			message=f"{party_doctype}: {customer}\nSales Order: {sales_order}\nTemplate:{template_id}",
 		)
 		return
 
-	logger.info(f"Sending WhatsApp template {template_id} to customer {customer} with mobile no. {mobile}")
+	logger.info(
+		f"Sending WhatsApp template {template_id} to {party_doctype} {customer} with mobile no. {mobile}"
+	)
 
 	try:
 		sid = send_whatsapp_template_message(
@@ -276,19 +287,23 @@ def deliver_to_whatsapp(
 	body: str | None = None,
 	template: dict | None = None,
 	file_url: str | None = None,
+	party_doctype: str = "Customer",
 ):
-	"""Background job: send the message (and its attachment, if any) through Twilio."""
+	"""Background job: send the message (and its attachment, if any) through Twilio.
 
-	key = f"spectrum_ps:raven_out:{message_id}:{customer}"
+	`customer` is the recipient's document name and `party_doctype` its doctype (Customer or Realtor).
+	"""
+
+	key = f"spectrum_ps:raven_out:{message_id}:{party_doctype}:{customer}"
 	if frappe.cache.get_value(key):
 		return  # already delivered
 
-	mobile = (frappe.db.get_value("Customer", customer, "mobile_no") or "").strip()
+	mobile = (frappe.db.get_value(party_doctype, customer, "mobile_no") or "").strip()
 
 	if not mobile:
 		frappe.log_error(
-			title="Raven → WhatsApp: customer has no mobile_no",
-			message=f"Customer: {customer}\nSales Order: {sales_order}",
+			title=f"Raven → WhatsApp: {party_doctype.lower()} has no mobile_no",
+			message=f"{party_doctype}: {customer}\nSales Order: {sales_order}",
 		)
 		return
 
@@ -298,15 +313,15 @@ def deliver_to_whatsapp(
 		if not media_url:
 			frappe.log_error(
 				title="Raven → WhatsApp: attachment could not be shared",
-				message=f"File: {file_url}\nMessage: {message_id}\nCustomer: {customer}",
+				message=f"File: {file_url}\nMessage: {message_id}\n{party_doctype}: {customer}",
 			)
 
 	def hold_attachment():
 		# Outside the 24-hour window only the reach-out template ("<name> sent an image") goes out.
 		# The attachment is sent once the customer taps its continue button.
-		hold_pending_attachment(customer, media_url, body)
+		hold_pending_attachment(customer, media_url, body, party_doctype)
 
-	logger.info(f"Sending WhatsApp message to customer {customer} with mobile no. {mobile}")
+	logger.info(f"Sending WhatsApp message to {party_doctype} {customer} with mobile no. {mobile}")
 
 	try:
 		sid = send_whatsapp_message(
@@ -329,31 +344,31 @@ def deliver_to_whatsapp(
 PENDING_ATTACHMENTS_CACHE_PREFIX = "spectrum_ps:pending_whatsapp_attachments:"
 
 
-def hold_pending_attachment(customer: str, media_url: str, body: str | None):
+def hold_pending_attachment(customer: str, media_url: str, body: str | None, party_doctype: str = "Customer"):
 	"""Keep an attachment that could not be sent because the 24-hour window was closed.
 
 	Held for as long as the media link works. `send_pending_attachments` sends them after the
 	customer taps the reach-out template's continue button.
 	"""
-	key = f"{PENDING_ATTACHMENTS_CACHE_PREFIX}{customer}"
+	key = f"{PENDING_ATTACHMENTS_CACHE_PREFIX}{party_doctype}:{customer}"
 	pending = frappe.cache.get_value(key) or []
 	pending.append({"media_url": media_url, "body": body})
 	frappe.cache.set_value(key, pending, expires_in_sec=MEDIA_LINK_TTL_SECONDS)
 
 
-def send_pending_attachments(customer: str):
-	"""Background job: send a customer's held attachments, now that they have replied."""
-	key = f"{PENDING_ATTACHMENTS_CACHE_PREFIX}{customer}"
+def send_pending_attachments(customer: str, party_doctype: str = "Customer"):
+	"""Background job: send a Customer's or Realtor's held attachments, now that they have replied."""
+	key = f"{PENDING_ATTACHMENTS_CACHE_PREFIX}{party_doctype}:{customer}"
 	pending = frappe.cache.get_value(key) or []
 	frappe.cache.delete_value(key)
 	if not pending:
 		return
 
-	mobile = (frappe.db.get_value("Customer", customer, "mobile_no") or "").strip()
+	mobile = (frappe.db.get_value(party_doctype, customer, "mobile_no") or "").strip()
 	if not mobile:
 		frappe.log_error(
-			title="WhatsApp held attachments: customer has no mobile_no",
-			message=f"Customer: {customer}",
+			title=f"WhatsApp held attachments: {party_doctype.lower()} has no mobile_no",
+			message=f"{party_doctype}: {customer}",
 		)
 		return
 
@@ -363,5 +378,5 @@ def send_pending_attachments(customer: str):
 		except Exception:
 			frappe.log_error(
 				title="WhatsApp held attachment failed",
-				message=f"Customer: {customer}\n{frappe.get_traceback()}",
+				message=f"{party_doctype}: {customer}\n{frappe.get_traceback()}",
 			)

@@ -1,3 +1,4 @@
+import re
 from urllib.parse import urlencode
 
 import frappe
@@ -18,11 +19,50 @@ def get_cached_doc_or_none(*args, **kwargs):
 		pass
 
 
+def normalize_phone(phone_number):
+	"""Normalise a phone number to `+<country code><digits>`, defaulting to +1. Raises ValueError."""
+	if not isinstance(phone_number, str):
+		raise ValueError("Invalid phone number")
+
+	raw = phone_number.strip()
+	if not raw:
+		raise ValueError("Invalid phone number: value cannot be empty")
+
+	if raw.startswith("+"):
+		parts = re.match(r"^\+(\d{1,4})[\s-]+(.+)$", raw)
+		if parts:
+			code, rest = parts.groups()
+			digits = re.sub(r"\D", "", rest)
+		else:
+			all_digits = re.sub(r"\D", "", raw[1:])
+			if not (7 <= len(all_digits) <= 15):
+				raise ValueError(f"Invalid phone number length: '{phone_number}")
+			if len(all_digits) > 10:
+				code = all_digits[:-10]
+				digits = all_digits[-10:]
+			else:
+				code = "1"
+				digits = all_digits
+	else:
+		code = "1"
+		digits = re.sub(r"\D", "", raw)
+
+	if not digits:
+		raise ValueError(f"Invalid phone number: no digits found in '{phone_number}'")
+
+	if not code or not (7 <= len(digits) <= 15):
+		raise ValueError(f"Invalid phone number: '{phone_number}'")
+
+	return f"+{code}{digits}"
+
+
 def enqueue_outbound_sales_order_whatsapp_template(
-	sales_order_name, customer_name, message_id, template_id, content_variables
+	sales_order_name, customer_name, message_id, template_id, content_variables, party_doctype="Customer"
 ):
 	"""
 	Small helper method to create an outbound message using Twilio template specifically for Sales Order messages
+
+	`customer_name` is the recipient's document name; `party_doctype` says whether it is a Customer or a Realtor.
 	"""
 
 	frappe.enqueue(
@@ -33,6 +73,7 @@ def enqueue_outbound_sales_order_whatsapp_template(
 		message_id=message_id,
 		sales_order=sales_order_name,
 		customer=customer_name,
+		party_doctype=party_doctype,
 		template_id=template_id,
 		content_variables=content_variables,
 	)

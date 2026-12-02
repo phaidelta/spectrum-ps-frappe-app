@@ -19,13 +19,26 @@ from spectrum_ps.config.logic_config import (
 	TECHNICIAN_INACTIVE_TICKET_STATES,
 )
 from spectrum_ps.context_managers import as_user
-from spectrum_ps.messaging import get_sales_order_parties, get_sales_order_realtors, set_active_sales_order
+from spectrum_ps.messaging import (
+	REALTOR_DOCTYPE,
+	get_party_active_sales_order,
+	get_party_raven_bot,
+	get_party_role_label,
+	get_sales_order_parties,
+	get_sales_order_realtors,
+	party_field,
+	set_active_sales_order,
+)
 from spectrum_ps.spectrum_ps.doc_events.customer import create_customer_bot
 from spectrum_ps.utils import enqueue_outbound_sales_order_whatsapp_template, post_ticket_system_message
 
 
-def _get_customer_name(customer: str):
-	return frappe.db.get_value("Customer", customer, "customer_name") or customer
+def _get_party_name(party_doctype: str, party_name: str) -> str:
+	"""A Customer's `customer_name` or a Realtor's `realtor_name`."""
+	return (
+		frappe.db.get_value(party_doctype, party_name, party_field(party_doctype, "display_name"))
+		or party_name
+	)
 
 
 def _enqueue_template_to_parties(
@@ -41,26 +54,28 @@ def _enqueue_template_to_parties(
 	message in the ticket channel notes who is being sent that notification.
 	"""
 	parties = get_sales_order_parties(doc)
-	for party in parties:
+	for party_doctype, party in parties:
 		enqueue_outbound_sales_order_whatsapp_template(
 			doc.name,
 			party,
 			template_id=template_id,
 			message_id=message_id,
-			content_variables={**content_variables, "customer_name": _get_customer_name(party)},
+			content_variables={**content_variables, "customer_name": _get_party_name(party_doctype, party)},
+			party_doctype=party_doctype,
 		)
 
 	if event_label and parties:
 		post_whatsapp_notification_note(doc, event_label, parties)
 
 
-def post_whatsapp_notification_note(doc, event_label: str, parties: list[str]):
-	"""System message in the ticket channel: which WhatsApp notification went to whom."""
+def post_whatsapp_notification_note(doc, event_label: str, parties: list[tuple[str, str]]):
+	"""System message in the ticket channel: which WhatsApp notification went to whom.
+
+	`parties` are `(doctype, name)` pairs, as returned by `get_sales_order_parties`.
+	"""
 	recipients = ", ".join(
-		"{0} ({1})".format(
-			_get_customer_name(party), _("Customer") if party == doc.customer else _("Realtor")
-		)
-		for party in parties
+		"{0} ({1})".format(_get_party_name(party_doctype, party), get_party_role_label(party_doctype))
+		for party_doctype, party in parties
 	)
 	post_ticket_system_message(
 		doc.name,
@@ -164,46 +179,38 @@ def bot_add_to_channel(bot, channel_id: str) -> str:
 		return existing_member
 
 
-def ensure_customer_has_bot(customer):
-	if not customer.custom_raven_bot:
-		frappe.log(f"Customer `{customer.name}` has no linked Raven Bot. Creating...")
-		create_customer_bot(customer, None)
-		# frappe.throw(
-		# 	_("Customer {0} must have a Raven Bot before creating a Sales Order.").format(customer.name)
-		# )
+def ensure_party_has_bot(party) -> str:
+	"""Make sure a Customer or Realtor has a linked Raven Bot that exists, creating one if needed."""
+	bot = get_party_raven_bot(party)
+	if bot and frappe.db.exists("Raven Bot", bot):
+		return bot
 
-	elif not frappe.db.exists("Raven Bot", customer.custom_raven_bot):
-		frappe.log(
-			f"Linked Raven Bot `{customer.custom_raven_bot}` does not exist for Customer `{customer.name}`. Creating..."
-		)
-		create_customer_bot(customer, None)
-		# frappe.throw(
-		# 	_("Raven Bot {0} linked to Customer {1} does not exist.").format(
-		# 		customer.custom_raven_bot, customer.name
-		# 	)
-		# )
+	frappe.log(f"{party.doctype} `{party.name}` has no Raven Bot (linked: `{bot}`). Creating...")
+	if party.doctype == REALTOR_DOCTYPE:
+		return party.ensure_raven_bot()
 
-	return customer.custom_raven_bot
+	create_customer_bot(party, None)
+	return party.custom_raven_bot
 
 
-def add_customer_bot_to_channel(customer, channel_id: str) -> str:
-	"""Make sure the customer (or realtor) has a Raven Bot and that it is a member of the channel."""
+def add_party_bot_to_channel(party, channel_id: str) -> str:
+	"""Make sure a Customer or Realtor has a Raven Bot and that it is a member of the channel."""
 
 	with as_user(SYSTEM_MANAGER_USER):
-		bot = ensure_customer_has_bot(customer)
+		bot = ensure_party_has_bot(party)
 
 	bot_user = frappe.get_doc("Raven Bot", bot)
 	with as_user(SYSTEM_MANAGER_USER):
 		bot_add_to_channel(bot_user, channel_id)
 
-	frappe.log(f"Raven Bot `{bot}` of Customer `{customer.name}` is in Channel `{channel_id}`")
+	frappe.log(f"Raven Bot `{bot}` of {party.doctype} `{party.name}` is in Channel `{channel_id}`")
 	return bot
 
 
-def remove_customer_bot_from_channel(customer_name: str, channel_id: str):
-	"""Remove a customer's (or realtor's) Raven Bot from the channel, if it is a member."""
+def remove_party_bot_from_channel(party_doctype: str, party_name: str, channel_id: str):
+	"""Remove a Customer's or Realtor's Raven Bot from the channel, if it is a member."""
 
-	bot = frappe.db.get_value("Customer", customer_name, "custom_raven_bot")
+	bot = frappe.db.get_value(party_doctype, party_name, party_field(party_doctype, "raven_bot"))
 	raven_user = frappe.db.get_value("Raven Bot", bot, "raven_user") if bot else None
 	if not raven_user:
 		return
@@ -218,13 +225,13 @@ def remove_customer_bot_from_channel(customer_name: str, channel_id: str):
 			frappe.delete_doc("Raven Channel Member", member, ignore_permissions=True)
 
 	if members:
-		frappe.log(f"Removed Raven Bot `{bot}` of Customer `{customer_name}` from Channel `{channel_id}`")
+		frappe.log(f"Removed Raven Bot `{bot}` of {party_doctype} `{party_name}` from Channel `{channel_id}`")
 
 
-def _update_active_sales_order_on_new_ticket(customer, sales_order_name: str):
+def _update_active_sales_order_on_new_ticket(party, sales_order_name: str):
 	"""A new ticket becomes the party's active one, unless their current active ticket should be kept."""
 
-	active_sales_order = customer.custom_active_sales_order
+	active_sales_order = get_party_active_sales_order(party)
 	if active_sales_order and active_sales_order != sales_order_name:
 		active_order = frappe.db.get_value(
 			"Sales Order",
@@ -238,10 +245,12 @@ def _update_active_sales_order_on_new_ticket(customer, sales_order_name: str):
 			and active_order.custom_ticket_status not in INACTIVE_TICKET_STATUSES
 			and KEEP_ACTIVE_TICKET_AS_ACTIVE_ON_NEW_TICKET
 		):
-			frappe.log(f"Keeping active Sales Order `{active_sales_order}` for Customer `{customer.name}`")
+			frappe.log(
+				f"Keeping active Sales Order `{active_sales_order}` for {party.doctype} `{party.name}`"
+			)
 			return
 
-	set_active_sales_order(customer, sales_order_name)
+	set_active_sales_order(party, sales_order_name)
 
 
 def handle_sales_order_create(doc, method=None):
@@ -342,13 +351,14 @@ def handle_sales_order_create(doc, method=None):
 			_("Sales Order {0} must have a Customer before creating its Raven Channel.").format(doc.name)
 		)
 
-	# The customer and every linked realtor talk in this channel through their own Raven Bot
-	for party in get_sales_order_parties(doc):
-		frappe.log(f"Looking up Customer `{party}` for Sales Order `{doc.name}`")
-		party_doc = frappe.get_doc("Customer", party)
+	# The customer and every linked realtor talk in this channel through their own Raven Bot, so
+	# everyone on the Sales Order is in one group conversation
+	for party_doctype, party in get_sales_order_parties(doc):
+		frappe.log(f"Looking up {party_doctype} `{party}` for Sales Order `{doc.name}`")
+		party_doc = frappe.get_doc(party_doctype, party)
 
 		_update_active_sales_order_on_new_ticket(party_doc, doc.name)
-		add_customer_bot_to_channel(party_doc, raven_channel.name)
+		add_party_bot_to_channel(party_doc, raven_channel.name)
 
 	# Send WhatsApp message to the customer and realtors for onboarding
 	frappe.log("Sending welcome message to customer and realtors...")
@@ -494,12 +504,12 @@ def sync_sales_order_realtors(doc, method=None):
 	)
 
 	for realtor in added:
-		realtor_doc = frappe.get_doc("Customer", realtor)
-		add_customer_bot_to_channel(realtor_doc, channel_id)
-		if ticket_is_active and not realtor_doc.custom_active_sales_order:
+		realtor_doc = frappe.get_doc(REALTOR_DOCTYPE, realtor)
+		add_party_bot_to_channel(realtor_doc, channel_id)
+		if ticket_is_active and not realtor_doc.active_sales_order:
 			set_active_sales_order(realtor_doc, doc.name)
 
 	for realtor in removed:
-		remove_customer_bot_from_channel(realtor, channel_id)
-		if frappe.db.get_value("Customer", realtor, "custom_active_sales_order") == doc.name:
-			set_active_sales_order(frappe.get_doc("Customer", realtor), None)
+		remove_party_bot_from_channel(REALTOR_DOCTYPE, realtor, channel_id)
+		if frappe.db.get_value(REALTOR_DOCTYPE, realtor, "active_sales_order") == doc.name:
+			set_active_sales_order(frappe.get_doc(REALTOR_DOCTYPE, realtor), None)
