@@ -5,6 +5,8 @@
     "Customer Message Inbound Queue",
     "Customer Message Outbound Queue",
     "Customer Order Request",
+    "Realtor",
+    "Realtor Email",
     "Sales Order Linked Customers",
     "Skill",
     "Spectrum PS Ticket Settings",

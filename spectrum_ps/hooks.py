@@ -168,7 +168,10 @@ doc_events = {
 		"on_trash": "spectrum_ps.spectrum_ps.doc_events.customer.remove_customer_bot",
 	},
 	"Raven Bot": {
-		"on_update": "spectrum_ps.spectrum_ps.doc_events.customer.sync_customer_raven_user",
+		"on_update": [
+			"spectrum_ps.spectrum_ps.doc_events.customer.sync_customer_raven_user",
+			"spectrum_ps.spectrum_ps.doctype.realtor.realtor.sync_realtor_raven_user",
+		],
 	},
 	"Sales Order": {
 		"after_insert": "spectrum_ps.spectrum_ps.doc_events.sales_order.handle_sales_order_create",
@@ -176,8 +179,12 @@ doc_events = {
 		"on_update": [
 			"spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order",
 			"spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
+			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_sales_order_update",
 		],
-		"on_update_after_submit": "spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
+		"on_update_after_submit": [
+			"spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
+			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_sales_order_update",
+		],
 		"before_validate": "spectrum_ps.spectrum_ps.doc_events.sales_order.before_validate",
 	},
 	"User": {"on_update": "spectrum_ps.spectrum_ps.doc_events.user.check_and_add_role"},
@@ -190,7 +197,10 @@ doc_events = {
 		"on_submit": "spectrum_ps.spectrum_ps.doc_events.sales_invoice.on_sales_invoice_submit"
 	},
 	"Payment Entry": {
-		"on_submit": "spectrum_ps.spectrum_ps.doc_events.payment_entry.on_payment_entry_submit"
+		"on_submit": [
+			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_payment_entry_submit",
+			"spectrum_ps.spectrum_ps.doc_events.payment_entry.on_payment_entry_submit",
+		],
 	},
 	"Raven Message": {
 		"before_insert": "spectrum_ps.spectrum_ps.doc_events.raven_message.validate_outbound_whatsapp",
@@ -269,6 +279,10 @@ fixtures = [
 	{
 		"dt": "Number Card",
 		"filters": [["name", "in", ["New Ticket", "Ongoing Ticket", "Completed"]]],
+	},
+	{
+		"dt": "Dashboard Chart",
+		"filters": [["name", "in", ["Ticket by Status", "Ticket Over Time", "Payments Revenue Over Time"]]],
 	},
 	{
 		"dt": "Dashboard",

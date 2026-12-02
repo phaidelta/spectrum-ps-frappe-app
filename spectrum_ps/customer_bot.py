@@ -8,18 +8,18 @@ from spectrum_ps.whatsapp_media import attach_file_to_message, save_inbound_medi
 
 from .exceptions import NoActiveSalesOrdersException
 from .messaging import (
-	get_active_sales_order_for_customer,
-	get_customer_by_whatsapp,
+	get_active_sales_order_for_party,
+	get_parties_by_whatsapp,
 	get_party_sales_order_names,
 )
 
 
-def get_customer_recent_so(customer):
-	"""The Sales Order a customer (or realtor) is talking about: their active one, else their latest one."""
-	if (active_so := get_active_sales_order_for_customer(customer)) is not None:
+def get_customer_recent_so(party):
+	"""The Sales Order a Customer or Realtor is talking about: their active one, else their latest one."""
+	if (active_so := get_active_sales_order_for_party(party)) is not None:
 		return frappe.get_doc("Sales Order", active_so.name)
 
-	party_orders = get_party_sales_order_names(customer.name)
+	party_orders = get_party_sales_order_names(party.doctype, party.name)
 	if not party_orders:
 		return None
 
@@ -30,23 +30,26 @@ def get_customer_recent_so(customer):
 
 
 def get_raven_channel_and_sales_order(sender_phone: str):
-	"""Resolve WhatsApp sender -> Customer (the order's customer or a linked realtor) -> active Sales Order
-	-> Raven Channel."""
-	customer = get_customer_by_whatsapp(sender_phone)
+	"""Resolve WhatsApp sender -> Customer or Realtor -> active Sales Order -> Raven Channel.
 
-	so = get_active_sales_order_for_customer(customer)
+	Returns `(channel_id, sales_order_name, party)`, where `party` is the Customer or Realtor document.
+	When the number belongs to both a Customer and a Realtor, the first with an active Sales Order wins
+	(the Customer is checked first).
+	"""
+	parties = get_parties_by_whatsapp(sender_phone)
 
-	if not so:
-		raise NoActiveSalesOrdersException(customer)
-		# TODO: This should be sent as a message to Twilio, same user, as a reply
-		# frappe.throw(_("Customer {0} has no active In Progress Sales Order.").format(customer.name))
+	for party in parties:
+		if (so := get_active_sales_order_for_party(party)) is not None:
+			break
+	else:
+		raise NoActiveSalesOrdersException(parties[0])
 
 	channel_id = so.custom_raven_channel
 	if not channel_id:
 		# TODO: Log it properly. This error gets sent to Twilio
 		frappe.throw(_("Sales Order {0} has no Raven Channel.").format(so.name))
 
-	return channel_id, so.name, customer
+	return channel_id, so.name, party
 
 
 def post_whatsapp_message_to_channel(bot, channel_id: str, form_data, body: str) -> list:
@@ -96,6 +99,7 @@ def post_whatsapp_message_to_channel(bot, channel_id: str, form_data, body: str)
 
 # Customer Bot
 def handle_incoming_message(form_data, customer) -> str | None:
+	"""Answer button taps directly. `customer` is the sender: a Customer or a Realtor document."""
 	if (btn_action := form_data.get("ButtonPayload")) is not None:
 		match btn_action:
 			case "btn_order_greet_show_more":
@@ -142,5 +146,6 @@ def handle_incoming_message(form_data, customer) -> str | None:
 					queue="short",
 					enqueue_after_commit=True,
 					customer=customer.name,
+					party_doctype=customer.doctype,
 				)
 				return ""

@@ -1,0 +1,53 @@
+[
+  {
+    "doctype": "Dashboard Chart",
+    "name": "Ticket by Status",
+    "is_standard": 0,
+    "chart_name": "Ticket by Status",
+    "chart_type": "Group By",
+    "document_type": "Sales Order",
+    "group_by_type": "Count",
+    "group_by_based_on": "custom_ticket_status",
+    "timespan": "Last Year",
+    "time_interval": "Yearly",
+    "timeseries": 0,
+    "type": "Pie",
+    "show_values_over_chart": 0,
+    "filters_json": "[]",
+    "dynamic_filters_json": "[]"
+  },
+  {
+    "doctype": "Dashboard Chart",
+    "name": "Ticket Over Time",
+    "is_standard": 0,
+    "chart_name": "Ticket Over Time",
+    "chart_type": "Count",
+    "document_type": "Sales Order",
+    "based_on": "modified",
+    "timespan": "Last Year",
+    "time_interval": "Monthly",
+    "timeseries": 1,
+    "type": "Line",
+    "show_values_over_chart": 1,
+    "filters_json": "[]",
+    "dynamic_filters_json": "[]"
+  },
+  {
+    "doctype": "Dashboard Chart",
+    "name": "Payments Revenue Over Time",
+    "is_standard": 0,
+    "chart_name": "Payments Revenue Over Time",
+    "chart_type": "Sum",
+    "document_type": "Payment Entry",
+    "based_on": "modified",
+    "value_based_on": "base_received_amount",
+    "group_by_type": "Count",
+    "timespan": "Last Year",
+    "time_interval": "Monthly",
+    "timeseries": 1,
+    "type": "Line",
+    "show_values_over_chart": 1,
+    "filters_json": "[[\"Payment Entry\",\"payment_type\",\"=\",\"Receive\"],[\"Payment Entry\",\"docstatus\",\"=\",\"1\"],[\"Payment Entry\",\"status\",\"not in\",[\"Draft\",\"Cancelled\"]]]",
+    "dynamic_filters_json": "[]"
+  }
+]

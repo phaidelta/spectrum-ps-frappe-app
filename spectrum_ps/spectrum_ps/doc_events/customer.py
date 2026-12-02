@@ -71,17 +71,22 @@ def sync_customer_raven_user(doc, method=None):
 
 
 def remove_customer_bot(doc, method):
-	"""called when the customer is deleted"""
+	"""called when the customer is deleted
+
+	The link is cleared before the bot is deleted, otherwise Frappe refuses to delete a Raven Bot that
+	the Customer still links to (LinkExistsError).
+	"""
 
 	bot_id = doc.custom_raven_bot
+	if not bot_id:
+		frappe.log(f"No Raven Bot linked to deleted Customer `{doc.name}`")
+		return
 
+	doc.db_set("custom_raven_bot", None)
 	with as_user(SYSTEM_MANAGER_USER):
 		if frappe.db.exists("Raven Bot", {"name": bot_id}):
 			frappe.log(f"Removing Raven Bot `{bot_id}` for deleted Customer `{doc.name}`")
-			raven_bot = frappe.get_doc("Raven Bot", {"name": bot_id})
-			raven_bot.delete(ignore_permissions=True)
-			doc.custom_raven_bot = None
-			doc.save(ignore_permissions=True)
+			frappe.delete_doc("Raven Bot", bot_id, ignore_permissions=True)
 		else:
 			frappe.log(f"No Raven Bot found to remove for deleted Customer `{doc.name}`")
 
