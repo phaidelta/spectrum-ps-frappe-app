@@ -168,7 +168,10 @@ doc_events = {
 		"on_trash": "spectrum_ps.spectrum_ps.doc_events.customer.remove_customer_bot",
 	},
 	"Raven Bot": {
-		"on_update": "spectrum_ps.spectrum_ps.doc_events.customer.sync_customer_raven_user",
+		"on_update": [
+			"spectrum_ps.spectrum_ps.doc_events.customer.sync_customer_raven_user",
+			"spectrum_ps.spectrum_ps.doctype.realtor.realtor.sync_realtor_raven_user",
+		],
 	},
 	"Sales Order": {
 		"after_insert": "spectrum_ps.spectrum_ps.doc_events.sales_order.handle_sales_order_create",

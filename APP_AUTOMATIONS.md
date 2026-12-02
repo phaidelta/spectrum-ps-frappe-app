@@ -33,29 +33,64 @@ Registered on `on_update` by
   a validation error.
 
 `Raven Bot.on_update` calls
-`spectrum_ps.spectrum_ps.doc_events.customer.sync_customer_raven_user`.
+`spectrum_ps.spectrum_ps.doc_events.customer.sync_customer_raven_user` and
+`spectrum_ps.spectrum_ps.doctype.realtor.realtor.sync_realtor_raven_user`.
 
 - Find the Customer linked to that bot and update its Raven User's `full_name`
-  and `first_name` to match the Customer.
-- If there is no linked Customer, synchronization is skipped. If the bot has no
-  linked Raven User, the handler raises an error.
+  and `first_name` to match the Customer. The Realtor handler does the same for
+  a Realtor's bot, using `realtor_name` (first word as `first_name`).
+- If there is no linked Customer (or Realtor), that handler skips. If the bot
+  has no linked Raven User, the handler raises an error.
 
 `Customer.on_trash` calls
 `spectrum_ps.spectrum_ps.doc_events.customer.remove_customer_bot`.
 
-- Delete the Raven Bot referenced by the Customer's `custom_raven_bot` field
-  when it exists. If it does not exist, log and leave the deletion alone.
+- Clear the Customer's `custom_raven_bot` link first, then delete that Raven Bot
+  when it exists. Clearing the link first is required: Frappe refuses to delete
+  a Raven Bot that a Customer still links to. If the bot does not exist, log and
+  leave the deletion alone.
 
 ## Realtors
 
-A Sales Order's parties are its `customer` plus every Customer linked in the
-`custom_other_linked_customers` table (`Sales Order Linked Customers.link`).
-Those linked Customers are the order's realtors. Realtors are ordinary
-Customers: each has its own Raven Bot and its own `custom_active_sales_order`,
-and the helpers in `spectrum_ps/messaging.py` (`get_sales_order_parties`,
-`get_sales_order_realtors`, `get_party_sales_order_names`) resolve them. A
-realtor usually has several open tickets, so their active Sales Order decides
-which ticket an inbound WhatsApp message belongs to.
+Realtors are their own doctype, `Realtor` (module `spectrum_ps`, IDs
+`RLT-#####`), not Customers. Fields: `realtor_name`, `mobile_no` (required,
+unique, normalised to `+<code><digits>` on save, so one Realtor per number),
+`email_id` (the default email) and `email_ids` (child table `Realtor Email`,
+every email the realtor has used). On save, blank and duplicate emails
+(ignoring case) are dropped, the default email is kept in the list, and the
+first listed email becomes the default when none is set. `raven_bot` and
+`active_sales_order` are read-only and maintained by the app.
+
+A Sales Order's parties are its `customer` plus every Realtor linked in the
+`custom_other_linked_customers` table (label "Realtors", child doctype
+`Sales Order Linked Customers`). Each row has `link` (the Realtor),
+`realtor_name` and `mobile_no` (fetched), `email_id` and `realtor_information`. `email_id` is
+the email to use for that realtor on that order; it defaults to the Realtor's
+`email_id` when left empty. `get_sales_order_realtor_emails` returns them.
+
+Everyone on a Sales Order is in one group conversation: the Customer and each
+Realtor has their own Raven Bot in the ticket channel and their own active
+Sales Order. The helpers in `spectrum_ps/messaging.py` work on both doctypes:
+parties are `(doctype, name)` pairs (`get_sales_order_parties`), and
+`get_party_sales_order_names`, `is_sales_order_party`,
+`set_active_sales_order` and `get_active_sales_order_for_party` read the
+right field per doctype (Customer `custom_active_sales_order` /
+`custom_raven_bot`, Realtor `active_sales_order` / `raven_bot`). A realtor
+usually has several open tickets, so their active Sales Order decides which
+ticket an inbound WhatsApp message belongs to. Unlike a Customer, a Realtor's
+active order changing posts no "active channel changed" System messages.
+
+`Realtor.after_insert` (controller) creates a Raven Bot named after the Realtor
+ID (for example `RLT-00001`; bot names stay neutral and the "(Realtor)" label
+belongs in the UI), links it in `raven_bot` and syncs its Raven User name. An
+existing bot with that name is reused. Renaming `realtor_name` resyncs the
+Raven User. `Realtor.on_trash` clears `raven_bot` and then deletes the bot.
+A Realtor still linked from a Sales Order cannot be deleted.
+
+`Customer Message Inbound Queue.sender` and
+`Customer Message Outbound Queue.recipient` are Dynamic Links
+(`sender_type` / `recipient_type`, default `Customer`), so they can point at a
+Customer or a Realtor.
 
 ## Sales Order and Ticket
 
@@ -77,12 +112,13 @@ which ticket an inbound WhatsApp message belongs to.
   members are skipped. Only candidates with a matching `Raven User` record are
   passed to Raven; successfully added users are logged, and candidates without
   a Raven User record are logged as warnings and skipped.
-- Require a Customer. For the Customer and each linked realtor: if they have no
+- Require a Customer. For the Customer and each linked Realtor: if they have no
   active Sales Order, link this one. If another active order is linked, replace
   it unless `KEEP_ACTIVE_TICKET_AS_ACTIVE_ON_NEW_TICKET` is enabled and that
   order is still active (not cancelled and not `Paid`/`Cancelled`).
-- Ensure the Customer and each realtor have a Raven Bot, creating/linking one if
-  necessary, and add those bots to the Sales Order channel.
+- Ensure the Customer and each Realtor have a Raven Bot, creating/linking one if
+  necessary (`create_customer_bot` / `Realtor.ensure_raven_bot`), and add those
+  bots to the Sales Order channel as members.
 - Queue the welcome WhatsApp template to the Customer and each realtor after the
   transaction commits.
 
@@ -118,7 +154,7 @@ which ticket an inbound WhatsApp message belongs to.
 
 - Compare linked realtors before and after save (skipped for new orders, which
   `after_insert` handles). Skip if the order has no existing Raven Channel.
-- For each added realtor, ensure their Raven Bot and add it to the channel. If
+- For each added Realtor, ensure their Raven Bot and add it to the channel. If
   the ticket is active and the realtor has no active Sales Order, link this one.
 - For each removed realtor, remove their bot from the channel and clear their
   active Sales Order if it pointed at this order.
@@ -178,9 +214,8 @@ Order has no channel, and System Manager users are retained.
 - For an eligible Sales Order channel message, queue delivery to the Customer
   and to every linked realtor after commit. The Customer's active order is set
   to this order if none is set. Each realtor's active order is switched to this
-  order, so their reply comes back to the channel that last messaged them (the
-  Customer `on_update` hook then posts the "active channel changed" system
-  messages). Text is stripped from Raven's HTML representation and the
+  order, so their reply comes back to the channel that last messaged them.
+  Text is stripped from Raven's HTML representation and the
   sender's first name is prepended as `*Name*:`. An attachment without a
   caption is sent with just `*Name*`.
 - Images and files are sent as a WhatsApp attachment (`media_url`). Twilio
@@ -192,9 +227,11 @@ Order has no channel, and System Manager users are retained.
   as long as its link works (7 days). When the recipient taps the template's
   continue button (`btn_reach_out_continue`), `send_pending_attachments` sends
   every held attachment as a normal WhatsApp message.
-- Delivery is performed asynchronously. Missing phone numbers, attachments that
-  cannot be shared and Twilio failures are recorded in the error log; a cache
-  key per message and recipient prevents duplicate delivery.
+- Delivery is performed asynchronously. The jobs take the recipient's name and
+  `party_doctype` (`Customer` or `Realtor`) and read `mobile_no` from that
+  doctype. Missing phone numbers, attachments that cannot be shared and Twilio
+  failures are recorded in the error log; a cache key per message and
+  recipient (doctype and name) prevents duplicate delivery.
 - A message is rejected before insertion when the Customer already has a
   different active Sales Order, so the after-insert delivery does not override
   an existing different active order.
@@ -279,10 +316,11 @@ This setup is intended to be repeatable:
 ## WhatsApp Webhook
 
 `spectrum_ps.api.whatsapp_webhook` (guest, Twilio-signed) resolves the sender's
-number to a Customer, who may be the order's customer or a realtor. It picks
-their active Sales Order (or their most recently modified active order they are
-a party to), makes sure their Raven Bot is in that order's channel, and posts the
-message through that bot.
+number to the Customer and/or Realtor with that `mobile_no`. For each (Customer
+first) it picks their active Sales Order (or their most recently modified
+active order they are a party to); the first one with an active order is the
+sender. It makes sure their Raven Bot is in that order's channel and posts the
+message through that bot. The inbound queue row records the sender's doctype.
 
 - A message with neither text nor attachments is ignored.
 - Each attachment (`NumMedia`, `MediaUrl<n>`, `MediaContentType<n>`) is
@@ -292,11 +330,11 @@ message through that bot.
   caption; text with no attachments is one Text message. A failed download is
   logged and the text is posted with a note that attachments could not be
   received.
-- The posted messages are then relayed to the WhatsApp of the order's other
-  parties: a realtor's message goes to the customer and the other realtors, and
-  the customer's message goes to every realtor. They are labelled
-  `*Name (Realtor)*:` or `*Name (Customer)*:`, using the Customer's
-  `customer_name`. Recipients get the same delivery job, attachment handling and
+- The posted messages are then relayed to the WhatsApp of everyone else on the
+  order, as a group: a Realtor's message goes to the Customer and the other
+  Realtors, and the Customer's message goes to every Realtor. They are labelled
+  `*Name (Realtor)*:` or `*Name (Customer)*:` by the sender's doctype, using
+  `customer_name` or `realtor_name`. Recipients get the same delivery job, attachment handling and
   24-hour-window template fallback as staff messages. Each realtor recipient's
   active order is switched to this order. The customer is skipped when a
   different order is their active one. Relay errors are logged and do not fail
@@ -317,21 +355,28 @@ Address and Sales Order together.
   from the mobile number and email; one is created here only if it did not.
 - `customer_address: "custom"` creates an Address from `custom_address` linked to
   the Customer.
-- `realtor` may be a Customer name, realtor details, or a list of either.
-  Details use the FastAPI shape (`realtorName`, `realtorCell`, `realtorEmail`)
-  or Customer keys (`customer_name`, `phone`, `email_id`). A realtor is matched
-  to an existing Customer by mobile number or created like a customer, and the
-  details sent are stored on the linked row as `realtor_information`. The order's
-  own customer and duplicates are skipped.
+- `realtor` may be a Realtor ID, realtor details, or a list of either. Details
+  use the FastAPI shape (`realtorName`, `realtorCell`, `realtorEmail`) or Realtor
+  keys (`realtor_name`, `mobile_no` or `phone`, `email_id`). A realtor is matched
+  to an existing Realtor by mobile number (normalised or as sent); a new email
+  is added to that Realtor's `email_ids`. Otherwise a Realtor is created, which
+  needs a name. The row's `email_id` is the email sent for this order (or the
+  Realtor's default when none was sent), and the details sent are stored as
+  `realtor_information`. Duplicate Realtors are skipped. Realtors are written
+  without a permission check; the Sales Order insert in the same request checks
+  permissions and rolls them back on failure.
+- `spectrum_ps.api.get_or_create_realtor` (logged in, POST) applies the same
+  find-or-create rules to one realtor and returns its row. The admin UI uses it
+  when creating a ticket. It requires create permission on Realtor.
 - The Sales Order is created with priority `Low`, ticket status `New`, notes
   from `order.notes` or `order.custom_notes`, and a delivery date 7 days after
   the transaction date when not given.
 
 ## Related Behavior Outside Document Hooks
 
-- `spectrum_ps/messaging.py` selects active Sales Orders for customer and
-  realtor messages, excluding cancelled orders and ticket status `Cancelled`.
-  If no valid active order remains, it clears the Customer's stale active-order
+- `spectrum_ps/messaging.py` selects active Sales Orders for Customer and
+  Realtor messages, excluding cancelled orders and ticket status `Cancelled`.
+  If no valid active order remains, it clears the party's stale active-order
   link.
 - Ticket statuses used by assignment and technician cleanup are centralized in
   `spectrum_ps/config/logic_config.py`. Consult those constants when changing
