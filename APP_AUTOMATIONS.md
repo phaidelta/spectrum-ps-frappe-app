@@ -165,6 +165,11 @@ Customer or a Realtor.
 - Delete the linked Raven Channel if it exists. Missing channel links or
   already-deleted channels are logged and skipped.
 
+The ticket Number Cards in `fixtures/number_card.json` (`New Ticket`,
+`Ongoing Ticket`, `Completed`) count only draft and submitted Sales Orders
+(`docstatus != 2`). Cancelled tickets are shown as "Deleted" in the admin UI
+and are left out of these counts.
+
 ## Payments and Paid Tickets
 
 `Payment Entry.on_submit` calls
