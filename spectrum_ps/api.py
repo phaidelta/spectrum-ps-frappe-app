@@ -26,6 +26,7 @@ from spectrum_ps.customer_bot import (
 from spectrum_ps.spectrum_ps.doc_events.raven_message import relay_whatsapp_message_to_parties
 from spectrum_ps.spectrum_ps.doc_events.sales_order import add_party_bot_to_channel
 from spectrum_ps.utils import normalize_phone
+from spectrum_ps.whatsapp_context import get_inbound_location, get_inbound_reply, location_plain_text
 from spectrum_ps.whatsapp_media import get_file_for_media_token
 
 from .config import ALLOWED_PROVIDERS, INACTIVE_TICKET_STATUSES
@@ -684,7 +685,8 @@ def whatsapp_webhook(*args, **kwargs):
 		frappe.throw(_("Missing WhatsApp sender"))
 
 	num_media = cint(form.get("NumMedia"))
-	if not body and not num_media:
+	location = get_inbound_location(form)
+	if not body and not num_media and not location:
 		return Response(str(MessagingResponse()), content_type="application/xml")
 
 	try:
@@ -698,7 +700,15 @@ def whatsapp_webhook(*args, **kwargs):
 
 			inbound_msg_doc.sender_type = customer.doctype
 			inbound_msg_doc.sender = customer.name
-			inbound_msg_doc.message = body or _("({0} attachment(s))").format(num_media)
+			inbound_msg_doc.message = "\n".join(
+				part
+				for part in (
+					body,
+					location_plain_text(location) if location else None,
+					_("({0} attachment(s))").format(num_media) if num_media and not body else None,
+				)
+				if part
+			)
 
 			# Directly handle the request
 			if (response := handle_incoming_message(form, customer)) is not None:
@@ -715,7 +725,14 @@ def whatsapp_webhook(*args, **kwargs):
 				# The sender is the order's Customer or one of its Realtors; each posts through their
 				# own bot, which may not be in the channel yet (e.g. a realtor linked before this existed)
 				bot = frappe.get_doc("Raven Bot", add_party_bot_to_channel(customer, channel_id))
-				posted = post_whatsapp_message_to_channel(bot, channel_id, form, body)
+				posted = post_whatsapp_message_to_channel(
+					bot,
+					channel_id,
+					form,
+					body,
+					location=location,
+					reply=get_inbound_reply(form, channel_id),
+				)
 				if posted:
 					inbound_msg_doc.raven_message = posted[0].name
 			finally:

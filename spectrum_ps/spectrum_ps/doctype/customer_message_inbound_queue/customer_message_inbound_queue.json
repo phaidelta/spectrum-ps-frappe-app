@@ -57,6 +57,7 @@
    "read_only": 0,
    "hidden": 0,
    "columns": 0,
+   "search_index": 1,
    "description": null
   },
   {
@@ -169,7 +170,7 @@
  "istable": 0,
  "issingle": 0,
  "links": [],
- "modified": "2026-12-02 00:00:00.000000",
+ "modified": "2026-12-03 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "spectrum_ps",
  "name": "Customer Message Inbound Queue",

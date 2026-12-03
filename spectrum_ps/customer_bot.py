@@ -8,7 +8,8 @@ from spectrum_ps.config.free_form_messages import (
 	TICKET_DETAILS_TECHNICIAN_LINE,
 )
 from spectrum_ps.utils import get_cached_doc_or_none
-from spectrum_ps.whatsapp_media import attach_file_to_message, save_inbound_media
+from spectrum_ps.whatsapp_context import location_raven_html, quoted_raven_html
+from spectrum_ps.whatsapp_media import attach_file_to_message, is_image, save_inbound_media
 
 from .exceptions import NoActiveSalesOrdersException
 from .messaging import (
@@ -56,16 +57,75 @@ def get_raven_channel_and_sales_order(sender_phone: str):
 	return channel_id, so.name, party
 
 
-def post_whatsapp_message_to_channel(bot, channel_id: str, form_data, body: str) -> list:
+def send_bot_message(bot, channel_id: str, text: str | None = None, file: str | None = None, reply_to=None):
+	"""Post as the bot, optionally as a Raven reply to `reply_to` (a Raven Message in the same channel).
+
+	Raven's `RavenBot.send_message` cannot make a reply, so a reply is inserted the same way it does,
+	with `is_reply` and `linked_message` set. Raven fills `replied_message_details` on insert.
+	"""
+	if not reply_to:
+		kwargs = {"channel_id": channel_id, "text": text}
+		if file:
+			kwargs["file"] = file
+		return bot.send_message(**kwargs)
+
+	message_type = "Text"
+	if file:
+		message_type = "Image" if is_image(file) else "File"
+
+	doc = frappe.get_doc(
+		{
+			"doctype": "Raven Message",
+			"channel_id": channel_id,
+			"text": text,
+			"message_type": message_type,
+			"file": file,
+			"is_bot_message": 1,
+			"bot": bot.raven_user,
+			"is_reply": 1,
+			"linked_message": reply_to,
+		}
+	)
+	doc.insert(ignore_permissions=True)
+	return doc.name
+
+
+def post_whatsapp_message_to_channel(
+	bot, channel_id: str, form_data, body: str, location=None, reply=None
+) -> list:
 	"""Post an inbound WhatsApp message into the ticket channel through the sender's bot.
 
 	Each attachment becomes its own Raven Image or File message, the first carrying the text as its
-	caption. Text without attachments is one Text message. Returns the posted messages as dicts with
-	`name`, `text` and `file`, in order.
+	caption. Text without attachments is one Text message, and a shared `location` is a Text message
+	with a map link. `reply` (from `get_inbound_reply`) makes the first message a Raven reply to the
+	message it answers, or quotes the original's text when that is not in the channel.
+
+	Returns the posted messages as dicts with `name`, `text` (the sender's own text, for relaying),
+	`file`, `location`, `reply_to` and `quoted_text`, in order. Only the first carries the reply.
 	"""
 	posted = []
 	failed = 0
 	message_sid = form_data.get("MessageSid")
+	reply = reply or frappe._dict()
+
+	def post(text, file=None, raven_text=None, location=None):
+		first = not posted
+		reply_to = reply.get("raven_message") if first else None
+		quoted_text = reply.get("quoted_text") if first and not reply_to else None
+		raven_text = raven_text if raven_text is not None else text
+		if quoted_text:
+			raven_text = quoted_raven_html(quoted_text) + (raven_text or "")
+
+		message_id = send_bot_message(bot, channel_id, text=raven_text, file=file, reply_to=reply_to)
+		entry = frappe._dict(name=message_id, text=text, file=file)
+		if location:
+			entry.location = location
+		if reply_to:
+			entry.reply_to = reply_to
+		if quoted_text:
+			entry.quoted_text = quoted_text
+		posted.append(entry)
+		return message_id
 
 	for index in range(cint(form_data.get("NumMedia"))):
 		media_url = form_data.get(f"MediaUrl{index}")
@@ -85,9 +145,11 @@ def post_whatsapp_message_to_channel(bot, channel_id: str, form_data, body: str)
 			continue
 
 		caption = body if not posted else None
-		message_id = bot.send_message(channel_id=channel_id, text=caption, file=file_doc.file_url)
+		message_id = post(caption, file=file_doc.file_url)
 		attach_file_to_message(file_doc, message_id)
-		posted.append(frappe._dict(name=message_id, text=caption, file=file_doc.file_url))
+
+	if location:
+		post(None, raven_text=location_raven_html(location), location=location)
 
 	text = None if posted else body
 	if failed:
@@ -95,8 +157,7 @@ def post_whatsapp_message_to_channel(bot, channel_id: str, form_data, body: str)
 		text = f"{text} {note}" if text else note
 
 	if text:
-		message_id = bot.send_message(channel_id=channel_id, text=text)
-		posted.append(frappe._dict(name=message_id, text=text, file=None))
+		post(text)
 
 	return posted
 

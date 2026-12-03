@@ -46,17 +46,21 @@ def send_message_with_fallback(
 	template: dict | None = None,
 	media_url: str | None = None,
 	on_template_fallback=None,
+	persistent_action: str | None = None,
 ):
 	"""Send free-form, falling back to `template` when the 24-hour window is closed.
 
 	`on_template_fallback`, if given, is called after the template is sent in place of the free-form
-	message, e.g. to hold an attachment until the customer replies.
+	message, e.g. to hold an attachment until the customer replies. `persistent_action` (e.g.
+	`geo:<lat>,<lng>|<label>`) makes the free-form message a WhatsApp location pin named by its text.
 	"""
 	try:
 		if freeform_text is not None or media_url:
 			# 1. Attempt to send the free-form message (with its attachment, if any)
 			print("Attempting to send free-form message...")
 			extra = {"media_url": [media_url]} if media_url else {}
+			if persistent_action:
+				extra["persistent_action"] = [persistent_action]
 			message = client.messages.create(
 				from_=from_whatsapp, to=to_number, body=freeform_text or "", **extra
 			)
@@ -133,6 +137,7 @@ def send_whatsapp_message(
 	template: dict | None = None,
 	media_url: str | None = None,
 	on_template_fallback=None,
+	persistent_action: str | None = None,
 ) -> str | None:
 	"""Send an outbound WhatsApp message via Twilio REST API.
 
@@ -164,6 +169,7 @@ def send_whatsapp_message(
 		template=template,
 		media_url=media_url,
 		on_template_fallback=on_template_fallback,
+		persistent_action=persistent_action,
 	)
 
 	if message is not None:
@@ -220,3 +226,9 @@ def download_twilio_media(media_url: str) -> bytes:
 	)
 	response.raise_for_status()
 	return response.content
+
+
+def fetch_whatsapp_message_body(message_sid: str) -> str | None:
+	"""The text of a message sent or received on our WhatsApp number, e.g. the original of a reply."""
+	client = Client(require_setting("twilio_account_sid"), require_setting("twilio_auth_token"))
+	return client.messages(message_sid).fetch().body
