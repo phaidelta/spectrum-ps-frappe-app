@@ -6,3 +6,4 @@
 # Patches added in this section will be executed after doctypes are migrated
 
 spectrum_ps.patches.remove_customer_rating_field
+spectrum_ps.patches.resync_party_bot_names

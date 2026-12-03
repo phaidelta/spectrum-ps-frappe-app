@@ -72,3 +72,33 @@ class TestPartyRavenBots(IntegrationTestCase):
 			raven_bots.delete_bot_raven_user(BOT_ID)
 
 		self.assertEqual(frappe.db.get_value("Raven User", BOT_ID, "enabled"), 0)
+
+	def test_user_list_cache_is_cleared_again_after_commit(self):
+		from raven.api.raven_users import get_users
+
+		with (
+			patch.object(get_users, "clear_cache") as clear_cache,
+			patch.object(raven_bots.frappe.db.after_commit, "add") as after_commit,
+		):
+			raven_bots.clear_raven_user_list_cache()
+
+		clear_cache.assert_called_once_with()
+		after_commit.assert_called_once_with(clear_cache)
+
+
+class TestRealtorBotName(IntegrationTestCase):
+	def tearDown(self):
+		frappe.db.rollback()
+
+	def test_realtor_bot_raven_user_carries_the_realtor_name(self):
+		realtor = frappe.get_doc(
+			{"doctype": "Realtor", "realtor_name": "Rita Agent", "mobile_no": "+15550001234"}
+		).insert(ignore_permissions=True)
+		raven_user = frappe.db.get_value("Raven Bot", realtor.raven_bot, "raven_user")
+
+		self.assertEqual(realtor.raven_bot, realtor.name)
+		self.assertEqual(frappe.db.get_value("Raven User", raven_user, "full_name"), "Rita Agent")
+
+		# Raven resets the name to the bot ID whenever the bot is saved; the app puts it back
+		frappe.get_doc("Raven Bot", realtor.raven_bot).save(ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value("Raven User", raven_user, "full_name"), "Rita Agent")

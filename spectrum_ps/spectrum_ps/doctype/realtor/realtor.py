@@ -7,7 +7,7 @@ from frappe.model.document import Document
 
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.context_managers import as_user
-from spectrum_ps.raven_bots import delete_party_bot, insert_party_bot
+from spectrum_ps.raven_bots import clear_raven_user_list_cache, delete_party_bot, insert_party_bot
 from spectrum_ps.utils import normalize_phone
 
 
@@ -113,6 +113,7 @@ def sync_realtor_raven_user(doc, method=None):
 		raven_user.full_name = realtor_name
 		raven_user.first_name = first_name
 		raven_user.save(ignore_permissions=True)
+		clear_raven_user_list_cache()
 		frappe.log(f"Updated Raven User `{raven_user.name}` for Realtor `{realtor_name}`")
 
 

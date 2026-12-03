@@ -58,6 +58,15 @@ bot deleted outside this app, or before this fix, leaves its Raven User behind.
   a Realtor's bot, using `realtor_name` (first word as `first_name`).
 - If there is no linked Customer (or Realtor), that handler skips. If the bot
   has no linked Raven User, the handler raises an error.
+- After changing a name, the handler clears Raven's cached user list
+  (`raven.api.raven_users.get_users`, which the chat apps read names from) and
+  clears it again after the transaction commits
+  (`spectrum_ps.raven_bots.clear_raven_user_list_cache`). Raven clears it only
+  before commit, so a request in between could cache the bot's old name (its ID,
+  such as `RLT-00005`) until the next Raven User save.
+- The chat apps label a bot sender as `Name (Realtor)` or `Name (Customer)` by
+  looking up the Realtor (`raven_bot`) or Customer (`custom_raven_bot`) that
+  links the bot, so they never show the bot ID.
 
 `Customer.on_trash` calls
 `spectrum_ps.spectrum_ps.doc_events.customer.remove_customer_bot`.
@@ -410,6 +419,14 @@ This setup is intended to be repeatable:
 - Create the public Raven Workspace `Customer communications` if the Raven
   DocType is installed and the workspace does not already exist. If Raven is
   not installed yet, workspace creation is skipped for a later migration.
+
+Patches (`patches.txt`, run once each by `bench migrate`):
+
+- `remove_customer_rating_field` deletes the old `Customer-rating` Custom Field.
+- `resync_party_bot_names` makes sure every Realtor has a linked Raven Bot and
+  resyncs the Raven User names of all Realtor and Customer bots, so a bot whose
+  Raven User still carried its ID (`RLT-00005`) shows the realtor's name. Errors
+  for one party are written to the Error Log and the rest continue.
 
 ## WhatsApp Webhook
 

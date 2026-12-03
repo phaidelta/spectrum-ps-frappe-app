@@ -3,7 +3,7 @@ from frappe import _
 
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.context_managers import as_user
-from spectrum_ps.raven_bots import delete_party_bot, insert_party_bot
+from spectrum_ps.raven_bots import clear_raven_user_list_cache, delete_party_bot, insert_party_bot
 
 
 def _get_bot_id(doc):
@@ -66,6 +66,7 @@ def sync_customer_raven_user(doc, method=None):
 		raven_user.full_name = customer.customer_name
 		raven_user.first_name = customer.first_name
 		raven_user.save(ignore_permissions=True)
+		clear_raven_user_list_cache()
 		frappe.log(f"Updated Raven User `{raven_user.name}` for Customer `{customer.customer_name}`")
 
 
