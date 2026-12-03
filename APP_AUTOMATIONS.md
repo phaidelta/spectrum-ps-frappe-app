@@ -38,6 +38,16 @@ Registered on `on_update` by
   manager. Creating/relinking the bot also synchronizes its Raven User.
 - If a Customer does not exist when its bot must be created, the handler raises
   a validation error.
+- A new bot is inserted through `spectrum_ps.raven_bots.insert_party_bot`. If a
+  Raven User with the bot's name is left over from a deleted bot, the new bot
+  is linked to it (Raven then re-enables it) instead of Raven inserting a second
+  Raven User with the same name, which failed with DuplicateEntryError. A Raven
+  User of that name that is not a bot, or belongs to another bot, raises a
+  validation error.
+
+Why leftovers exist: Raven's own `RavenBot.on_trash` never deletes the bot's
+Raven User (it clears `raven_user` before passing it to `delete_doc`), so every
+bot deleted outside this app, or before this fix, leaves its Raven User behind.
 
 `Raven Bot.on_update` calls
 `spectrum_ps.spectrum_ps.doc_events.customer.sync_customer_raven_user` and
@@ -53,9 +63,13 @@ Registered on `on_update` by
 `spectrum_ps.spectrum_ps.doc_events.customer.remove_customer_bot`.
 
 - Clear the Customer's `custom_raven_bot` link first, then delete that Raven Bot
-  when it exists. Clearing the link first is required: Frappe refuses to delete
-  a Raven Bot that a Customer still links to. If the bot does not exist, log and
-  leave the deletion alone.
+  and its Raven User (`spectrum_ps.raven_bots.delete_party_bot`). Clearing the
+  link first is required: Frappe refuses to delete a Raven Bot that a Customer
+  still links to. If the bot does not exist, a leftover bot Raven User with its
+  name is still removed.
+- If the Raven User cannot be deleted because messages the bot sent still link
+  to it (`Raven Message.bot`), it is kept but disabled; a later Customer with the
+  same name reuses it.
 
 ## Realtors
 
@@ -91,7 +105,10 @@ active order changing posts no "active channel changed" System messages.
 ID (for example `RLT-00001`; bot names stay neutral and the "(Realtor)" label
 belongs in the UI), links it in `raven_bot` and syncs its Raven User name. An
 existing bot with that name is reused. Renaming `realtor_name` resyncs the
-Raven User. `Realtor.on_trash` clears `raven_bot` and then deletes the bot.
+Raven User. `Realtor.on_trash` clears `raven_bot` and then deletes the bot and
+its Raven User. Realtor bots are created and deleted through the same
+`spectrum_ps.raven_bots` helpers as Customer bots, so a leftover Raven User is
+reused or cleaned up the same way (see "Customer and Raven Bot").
 A Realtor still linked from a Sales Order cannot be deleted.
 
 `Customer Message Inbound Queue.sender` and

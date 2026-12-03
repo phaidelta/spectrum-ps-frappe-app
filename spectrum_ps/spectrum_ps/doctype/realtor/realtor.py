@@ -7,6 +7,7 @@ from frappe.model.document import Document
 
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.context_managers import as_user
+from spectrum_ps.raven_bots import delete_party_bot, insert_party_bot
 from spectrum_ps.utils import normalize_phone
 
 
@@ -79,9 +80,7 @@ class Realtor(Document):
 		with as_user(SYSTEM_MANAGER_USER):
 			if not frappe.db.exists("Raven Bot", bot_id):
 				frappe.log(f"Creating Raven Bot `{bot_id}` for Realtor `{self.name}`")
-				raven_bot = frappe.new_doc("Raven Bot")
-				raven_bot.bot_name = bot_id
-				raven_bot.insert(ignore_permissions=True)
+				insert_party_bot(bot_id)
 
 			if self.raven_bot != bot_id:
 				frappe.log(f"Linking Raven Bot `{bot_id}` to Realtor `{self.name}`")
@@ -118,7 +117,7 @@ def sync_realtor_raven_user(doc, method=None):
 
 
 def remove_realtor_bot(doc):
-	"""Realtor deleted: unlink and delete their Raven Bot.
+	"""Realtor deleted: unlink and delete their Raven Bot and its Raven User.
 
 	The link is cleared before the bot is deleted, otherwise Frappe refuses to delete a Raven Bot that
 	the Realtor still links to.
@@ -128,7 +127,6 @@ def remove_realtor_bot(doc):
 		return
 
 	doc.db_set("raven_bot", None)
+	frappe.log(f"Removing Raven Bot `{bot_id}` for deleted Realtor `{doc.name}`")
 	with as_user(SYSTEM_MANAGER_USER):
-		if frappe.db.exists("Raven Bot", bot_id):
-			frappe.log(f"Removing Raven Bot `{bot_id}` for deleted Realtor `{doc.name}`")
-			frappe.delete_doc("Raven Bot", bot_id, ignore_permissions=True)
+		delete_party_bot(bot_id)

@@ -3,6 +3,7 @@ from frappe import _
 
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.context_managers import as_user
+from spectrum_ps.raven_bots import delete_party_bot, insert_party_bot
 
 
 def _get_bot_id(doc):
@@ -27,9 +28,7 @@ def create_customer_bot(doc, method):
 		else:
 			if frappe.db.exists("Customer", doc.name):
 				frappe.log(f"Creating Raven Bot `{bot_id}` for Customer `{doc.name}`")
-				raven_bot = frappe.new_doc("Raven Bot")
-				raven_bot.bot_name = bot_id
-				raven_bot.insert(ignore_permissions=True)
+				raven_bot = insert_party_bot(bot_id)
 				doc.custom_raven_bot = bot_id
 				doc.save(ignore_permissions=True)
 				sync_customer_raven_user(raven_bot)
@@ -71,7 +70,7 @@ def sync_customer_raven_user(doc, method=None):
 
 
 def remove_customer_bot(doc, method):
-	"""called when the customer is deleted
+	"""called when the customer is deleted: delete its Raven Bot and the bot's Raven User
 
 	The link is cleared before the bot is deleted, otherwise Frappe refuses to delete a Raven Bot that
 	the Customer still links to (LinkExistsError).
@@ -83,12 +82,9 @@ def remove_customer_bot(doc, method):
 		return
 
 	doc.db_set("custom_raven_bot", None)
+	frappe.log(f"Removing Raven Bot `{bot_id}` for deleted Customer `{doc.name}`")
 	with as_user(SYSTEM_MANAGER_USER):
-		if frappe.db.exists("Raven Bot", {"name": bot_id}):
-			frappe.log(f"Removing Raven Bot `{bot_id}` for deleted Customer `{doc.name}`")
-			frappe.delete_doc("Raven Bot", bot_id, ignore_permissions=True)
-		else:
-			frappe.log(f"No Raven Bot found to remove for deleted Customer `{doc.name}`")
+		delete_party_bot(bot_id)
 
 
 def notify_active_sales_order_changed(doc, method=None):
