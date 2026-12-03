@@ -511,6 +511,17 @@ Realtor` and `Sales Order Completed - Realtor` send realtor-worded emails to the
 (`custom_other_linked_customers`), which is the email given for that order.
 Invoices and payment confirmations go to the customer only.
 
+`Sales Order Aging` is a `Days After` Notification (3 days after `creation`)
+that emails users with the `System Manager` and `Administrator` roles when a
+ticket is still unassigned. Frappe's daily scheduler job
+(`trigger_daily_alerts`) picks it up, so it only runs on sites with the
+scheduler enabled, and it looks only at tickets created exactly 3 days earlier
+(one reminder per ticket, not a repeating one). Its Python condition matches
+tickets that are not cancelled (`docstatus < 2`), still have ticket status
+`New`, and have no assignee. A ticket that was never assigned has `_assign`
+NULL, while one whose assignment was removed has `"[]"`, so the condition
+accepts both.
+
 ## Related Behavior Outside Document Hooks
 
 - `spectrum_ps/messaging.py` selects active Sales Orders for Customer and
