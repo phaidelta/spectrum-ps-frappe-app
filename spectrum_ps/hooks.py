@@ -174,24 +174,38 @@ doc_events = {
 		],
 	},
 	"Sales Order": {
-		"after_insert": "spectrum_ps.spectrum_ps.doc_events.sales_order.handle_sales_order_create",
+		"after_insert": [
+			"spectrum_ps.spectrum_ps.doc_events.sales_order.handle_sales_order_create",
+			"spectrum_ps.handlers.on_sales_order_change",
+		],
 		# "on_trash": "spectrum_ps.spectrum_ps.doc_events.sales_order.handle_sales_order_remove",
+		"on_trash": "spectrum_ps.handlers.on_sales_order_trash",
 		"on_update": [
 			"spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order",
 			"spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
 			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_sales_order_update",
+			"spectrum_ps.handlers.on_sales_order_change",
 		],
 		"on_update_after_submit": [
 			"spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
 			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_sales_order_update",
+			"spectrum_ps.handlers.on_sales_order_change",
 		],
+		"on_cancel": "spectrum_ps.handlers.on_sales_order_change",
 		"before_validate": "spectrum_ps.spectrum_ps.doc_events.sales_order.before_validate",
 	},
 	"User": {"on_update": "spectrum_ps.spectrum_ps.doc_events.user.check_and_add_role"},
 	"ToDo": {
-		"after_insert": "spectrum_ps.spectrum_ps.doc_events.todo.add_assigned_user",
+		"after_insert": [
+			"spectrum_ps.spectrum_ps.doc_events.todo.add_assigned_user",
+			"spectrum_ps.handlers.on_todo_change",
+		],
 		"before_save": "spectrum_ps.spectrum_ps.doc_events.todo.remove_assigned_user_on_cancel",
-		"on_trash": "spectrum_ps.spectrum_ps.doc_events.todo.remove_assigned_user_on_trash",
+		"on_update": "spectrum_ps.handlers.on_todo_change",
+		"on_trash": [
+			"spectrum_ps.spectrum_ps.doc_events.todo.remove_assigned_user_on_trash",
+			"spectrum_ps.handlers.on_todo_change",
+		],
 	},
 	"Sales Invoice": {
 		"on_submit": "spectrum_ps.spectrum_ps.doc_events.sales_invoice.on_sales_invoice_submit"
@@ -201,8 +215,19 @@ doc_events = {
 	},
 	"Raven Message": {
 		"before_insert": "spectrum_ps.spectrum_ps.doc_events.raven_message.validate_outbound_whatsapp",
-		"after_insert": "spectrum_ps.spectrum_ps.doc_events.raven_message.send_outbound_whatsapp",
-		"on_update": "spectrum_ps.spectrum_ps.doc_events.raven_message.send_outbound_whatsapp_attachment",
+		"after_insert": [
+			"spectrum_ps.spectrum_ps.doc_events.raven_message.send_outbound_whatsapp",
+			"spectrum_ps.handlers.on_raven_message_insert",
+		],
+		"on_update": [
+			"spectrum_ps.spectrum_ps.doc_events.raven_message.send_outbound_whatsapp_attachment",
+			"spectrum_ps.handlers.on_raven_message_update",
+		],
+		"on_trash": "spectrum_ps.handlers.on_raven_message_trash",
+	},
+	"Raven Channel Member": {
+		"after_insert": "spectrum_ps.handlers.on_channel_member_insert",
+		"on_trash": "spectrum_ps.handlers.on_channel_member_trash",
 	},
 	"Raven User": {
 		"after_insert": "spectrum_ps.spectrum_ps.doc_events.raven_user.add_to_workspace",

@@ -404,6 +404,31 @@ Address and Sales Order together.
   from `order.notes` or `order.custom_notes`, and a delivery date 7 days after
   the transaction date when not given.
 
+## Realtime Events for the Apps
+
+`spectrum_ps/handlers.py` publishes the socket.io events the admin and
+technician apps listen to, instead of Frappe's `list_update` and Raven's own
+events. Each is sent to individual users (Frappe's per-user room) after the
+transaction commits, and a failure is only logged.
+
+- `spectrum_ps:ticket_updated` (`ticket_id`, `event`, `status`, `docstatus`,
+  `modified`, `channel_id`, `customer`, `assigned_to`): on Sales Order
+  `after_insert`, `on_update`, `on_update_after_submit`, `on_cancel` and
+  `on_trash`, and on ToDo `after_insert`, status change and `on_trash` for a
+  Sales Order (`event` is `assignment`). Sent to enabled System Managers, the
+  real users in the ticket's channel and its assignees; for a ToDo, also the
+  (un)assigned user.
+- `spectrum_ps:chat_message` (`event` created/updated/deleted, `ticket_id`,
+  `channel_id`, `message_id`, `sender`, `message_details`): on Raven Message
+  `after_insert`, `on_update` (edits and attached files; skipped during
+  insert) and `on_trash`, only in ticket channels. `message_details` holds the
+  message fields the apps map. Sent to the channel's real users and System
+  Managers.
+- `spectrum_ps:ticket_channel_membership` (`event` added/removed, `ticket_id`,
+  `channel_id`, `user`): on Raven Channel Member `after_insert` / `on_trash` in
+  a ticket channel, sent to that user only. Customer and realtor bots are
+  skipped.
+
 ## Related Behavior Outside Document Hooks
 
 - `spectrum_ps/messaging.py` selects active Sales Orders for Customer and
