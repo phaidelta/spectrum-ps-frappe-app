@@ -182,6 +182,8 @@ doc_events = {
 			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_sales_order_update",
 		],
 		"on_update_after_submit": [
+			# Ticket workflow states are all submitted, so status changes arrive here
+			"spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order",
 			"spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
 			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_sales_order_update",
 		],

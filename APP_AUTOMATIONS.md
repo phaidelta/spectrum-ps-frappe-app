@@ -122,8 +122,10 @@ Customer or a Realtor.
 - Queue the welcome WhatsApp template to the Customer and each realtor after the
   transaction commits.
 
-`Sales Order.on_update` calls
-`spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order`.
+`Sales Order.on_update` and `Sales Order.on_update_after_submit` call
+`spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order`. The ticket
+workflow keeps tickets submitted, so status changes on a submitted ticket arrive
+through `on_update_after_submit`; submitting a draft runs `on_update`.
 
 - Compare the ticket status before save with the new status. If it has not
   changed, skip status-transition notifications and cleanup.
