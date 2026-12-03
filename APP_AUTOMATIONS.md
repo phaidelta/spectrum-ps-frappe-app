@@ -122,15 +122,17 @@ Customer or a Realtor.
 - Require a Customer. For the Customer and each linked Realtor: if they have no
   active Sales Order, link this one. If another active order is linked, replace
   it unless `KEEP_ACTIVE_TICKET_AS_ACTIVE_ON_NEW_TICKET` is enabled and that
-  order is still active (not cancelled and not `Paid`/`Cancelled`).
+  order is still active (not cancelled and not `Closed`/`Cancelled`).
 - Ensure the Customer and each Realtor have a Raven Bot, creating/linking one if
   necessary (`create_customer_bot` / `Realtor.ensure_raven_bot`), and add those
   bots to the Sales Order channel as members.
 - Queue the welcome WhatsApp template to the Customer and each realtor after the
   transaction commits.
 
-`Sales Order.on_update` calls
-`spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order`.
+`Sales Order.on_update` and `Sales Order.on_update_after_submit` call
+`spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order`. The ticket
+workflow keeps tickets submitted, so status changes on a submitted ticket arrive
+through `on_update_after_submit`; submitting a draft runs `on_update`.
 
 - Compare the ticket status before save with the new status. If it has not
   changed, skip status-transition notifications and cleanup.
@@ -155,7 +157,9 @@ Customer or a Realtor.
   recipients, e.g. `WhatsApp notification "Ticket completed" sent to Ann Lee
   (Customer), Jane Doe (Realtor).` These System messages are never forwarded to
   WhatsApp.
-- On transition into `Cancelled`, `Completed`, or `Paid`, attempt to remove
+- On transition to `Closed`, post a System message in the ticket channel saying
+  the ticket is closed and the channel is inactive.
+- On transition into `Cancelled`, `Completed`, `Paid` or `Closed`, attempt to remove
   assigned technicians from the Sales Order's Raven Channel. Only active ToDo
   assignments for users with both a Technician record and Raven User record
   are eligible. Missing channels/members are skipped; individual removal errors
@@ -180,7 +184,8 @@ Customer or a Realtor.
 The ticket Number Cards in `fixtures/number_card.json` (`New Ticket`,
 `Ongoing Ticket`, `Completed`) count only draft and submitted Sales Orders
 (`docstatus != 2`). Cancelled tickets are shown as "Deleted" in the admin UI
-and are left out of these counts.
+and are left out of these counts. `Completed` counts tickets in `Completed`,
+`Paid` and `Closed`.
 
 ## Payments and Paid Tickets
 
@@ -208,6 +213,10 @@ and are left out of these counts.
   and the ticket is left as it was.
 - Admins can still apply `Payment` by hand. Cancelling a Payment Entry does not
   move a ticket out of `Paid`.
+- A `Paid` ticket's chat stays open, since customers often still write after
+  paying. Once the customer agrees, a System Manager applies `Close`
+  (`Paid -> Closed`, the only way into `Closed`). `Closed` is the final state
+  and ends the conversation (see "Inactive chats" below).
 
 ## ToDo Assignments
 
@@ -279,6 +288,13 @@ Order has no channel, and System Manager users are retained.
 - A message is rejected before insertion when the Customer already has a
   different active Sales Order, so the after-insert delivery does not override
   an existing different active order.
+- Inactive chats: tickets with ticket status `Cancelled` or `Closed`, and
+  cancelled Sales Orders (docstatus 2) (`CUSTOMER_MESSAGE_EXCLUDED_TICKET_STATUSES`).
+  `Paid` tickets are still active chats. A staff message in an inactive ticket's
+  channel is kept in Raven but is not sent to WhatsApp; instead a System message
+  is posted in the channel saying the ticket is Closed/Cancelled and the channel
+  is inactive. WhatsApp messages from the customer or realtors are routed to
+  another active ticket of theirs, or answered with the "no active orders" reply.
 
 `Sales Invoice.on_submit` calls
 `spectrum_ps.spectrum_ps.doc_events.sales_invoice.on_sales_invoice_submit`.
@@ -417,6 +433,10 @@ Address and Sales Order together.
   `email_id` and `gender` are copied to the new Customer, and `customer_name`
   falls back to `first_name last_name`. ERPNext creates the primary Contact
   from the mobile number and email; one is created here only if it did not.
+- A valid `customer_details.email_id` (or `email`) is stored as the Sales
+  Order's `contact_email`, also for an existing customer. Emails about the order
+  (the `Sales Order Created` / `Sales Order Completed` Notifications) go to that
+  address, not to the customer's older contact email.
 - `customer_address: "custom"` creates an Address from `custom_address` linked to
   the Customer.
 - `realtor` may be a Realtor ID, realtor details, or a list of either. Details
@@ -436,10 +456,45 @@ Address and Sales Order together.
   from `order.notes` or `order.custom_notes`, and a delivery date 7 days after
   the transaction date when not given.
 
+## Realtime Events for the Apps
+
+`spectrum_ps/handlers.py` publishes the socket.io events the admin and
+technician apps listen to, instead of Frappe's `list_update` and Raven's own
+events. Each is sent to individual users (Frappe's per-user room) after the
+transaction commits, and a failure is only logged.
+
+- `spectrum_ps:ticket_updated` (`ticket_id`, `event`, `status`, `docstatus`,
+  `modified`, `channel_id`, `customer`, `assigned_to`): on Sales Order
+  `after_insert`, `on_update`, `on_update_after_submit`, `on_cancel` and
+  `on_trash`, and on ToDo `after_insert`, status change and `on_trash` for a
+  Sales Order (`event` is `assignment`). Sent to enabled System Managers, the
+  real users in the ticket's channel and its assignees; for a ToDo, also the
+  (un)assigned user.
+- `spectrum_ps:chat_message` (`event` created/updated/deleted, `ticket_id`,
+  `channel_id`, `message_id`, `sender`, `message_details`): on Raven Message
+  `after_insert`, `on_update` (edits and attached files; skipped during
+  insert) and `on_trash`, only in ticket channels. `message_details` holds the
+  message fields the apps map. Sent to the channel's real users and System
+  Managers.
+- `spectrum_ps:ticket_channel_membership` (`event` added/removed, `ticket_id`,
+  `channel_id`, `user`): on Raven Channel Member `after_insert` / `on_trash` in
+  a ticket channel, sent to that user only. Customer and realtor bots are
+  skipped.
+
+## Email Notifications
+
+The Notification fixtures (`fixtures/notification.json`) send the order emails.
+Customer emails go to the order's `contact_email`. `Sales Order Created -
+Realtor` and `Sales Order Completed - Realtor` send realtor-worded emails to the
+`email_id` of each row in the Sales Order's realtors table
+(`custom_other_linked_customers`), which is the email given for that order.
+Invoices and payment confirmations go to the customer only.
+
 ## Related Behavior Outside Document Hooks
 
 - `spectrum_ps/messaging.py` selects active Sales Orders for Customer and
-  Realtor messages, excluding cancelled orders and ticket status `Cancelled`.
+  Realtor messages, excluding cancelled orders and ticket statuses `Cancelled`
+  and `Closed`, so a party's active ticket never falls back to a Closed one.
   If no valid active order remains, it clears the party's stale active-order
   link.
 - Ticket statuses used by assignment and technician cleanup are centralized in

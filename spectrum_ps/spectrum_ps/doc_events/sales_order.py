@@ -20,6 +20,7 @@ from spectrum_ps.config.logic_config import (
 	INACTIVE_TICKET_STATUSES,
 	KEEP_ACTIVE_TICKET_AS_ACTIVE_ON_NEW_TICKET,
 	TECHNICIAN_INACTIVE_TICKET_STATES,
+	TICKET_STATUS_CLOSED,
 )
 from spectrum_ps.context_managers import as_user
 from spectrum_ps.messaging import (
@@ -504,6 +505,21 @@ def update_sales_order(doc, method=None):
 
 	elif new_status == "Accepted":
 		handle_accepted(doc)
+
+	elif new_status == TICKET_STATUS_CLOSED:
+		handle_closed(doc)
+
+
+def handle_closed(doc):
+	"""Ticket closed (after Paid): its chat is now inactive, so say so in the channel."""
+	post_ticket_system_message(
+		doc.name,
+		_(
+			"Ticket {0} is Closed. This channel is now inactive: messages here are not sent to WhatsApp, "
+			"and new WhatsApp messages from the customer or realtors no longer arrive here."
+		).format(doc.name),
+		event="ticket_closed",
+	)
 
 
 def sync_sales_order_realtors(doc, method=None):
