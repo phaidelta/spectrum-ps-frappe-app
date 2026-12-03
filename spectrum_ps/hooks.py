@@ -193,7 +193,10 @@ doc_events = {
 			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_sales_order_update",
 			"spectrum_ps.handlers.on_sales_order_change",
 		],
-		"on_cancel": "spectrum_ps.handlers.on_sales_order_change",
+		"on_cancel": [
+			"spectrum_ps.spectrum_ps.doc_events.sales_order.release_active_ticket",
+			"spectrum_ps.handlers.on_sales_order_change",
+		],
 		"before_validate": "spectrum_ps.spectrum_ps.doc_events.sales_order.before_validate",
 	},
 	"User": {"on_update": "spectrum_ps.spectrum_ps.doc_events.user.check_and_add_role"},

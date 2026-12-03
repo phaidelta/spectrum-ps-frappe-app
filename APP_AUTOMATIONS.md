@@ -307,6 +307,12 @@ Order has no channel, and System Manager users are retained.
   is posted in the channel saying the ticket is Closed/Cancelled and the channel
   is inactive. WhatsApp messages from the customer or realtors are routed to
   another active ticket of theirs, or answered with the "no active orders" reply.
+- When a ticket becomes inactive (status changes to `Closed` or `Cancelled` in
+  `update_sales_order`, or the Sales Order is cancelled: `Sales Order.on_cancel`
+  calls `sales_order.release_active_ticket`), every Customer and Realtor whose
+  active Sales Order is that ticket is moved right away to their next active
+  ticket (the most recently modified, as `get_active_sales_order_for_party`
+  picks), or to none. Errors are logged per party.
 
 `Sales Invoice.on_submit` calls
 `spectrum_ps.spectrum_ps.doc_events.sales_invoice.on_sales_invoice_submit`.

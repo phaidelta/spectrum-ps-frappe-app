@@ -21,7 +21,9 @@ from spectrum_ps.config.logic_config import (
 )
 from spectrum_ps.context_managers import as_user
 from spectrum_ps.messaging import (
+	PARTY_DOCTYPES,
 	REALTOR_DOCTYPE,
+	get_active_sales_order_for_party,
 	get_party_active_sales_order,
 	get_party_raven_bot,
 	get_party_role_label,
@@ -469,6 +471,9 @@ def update_sales_order(doc, method=None):
 	if old_status == new_status:
 		return
 
+	if new_status in CUSTOMER_MESSAGE_EXCLUDED_TICKET_STATUSES:
+		release_active_ticket(doc)
+
 	if new_status == "Completed":
 		handle_completed(doc)
 	elif new_status == "Assigned":
@@ -479,6 +484,26 @@ def update_sales_order(doc, method=None):
 
 	elif new_status == TICKET_STATUS_CLOSED:
 		handle_closed(doc)
+
+
+def release_active_ticket(doc, method=None):
+	"""The ticket became inactive (Closed, Cancelled, or a cancelled Sales Order): stop it being anyone's
+	active ticket now, rather than when they next write on WhatsApp.
+
+	Every Customer and Realtor with this ticket as their active Sales Order moves to their next active
+	ticket (the most recently modified one, as `get_active_sales_order_for_party` picks), or to none.
+	"""
+	for party_doctype in PARTY_DOCTYPES:
+		field = party_field(party_doctype, "active_sales_order")
+		for name in frappe.get_all(party_doctype, filters={field: doc.name}, pluck="name"):
+			try:
+				# This ticket is already inactive in the database, so it is skipped and replaced
+				get_active_sales_order_for_party(frappe.get_doc(party_doctype, name))
+			except Exception:
+				frappe.log_error(
+					title="Could not move active ticket",
+					message=f"{party_doctype} {name}, ticket {doc.name}\n{frappe.get_traceback()}",
+				)
 
 
 def handle_closed(doc):
