@@ -139,12 +139,16 @@ Customer or a Realtor.
 
 - Create or reuse a Raven Channel in the `Customer communications` workspace
   named after the Sales Order, then link it to `custom_raven_channel`.
-- Add users configured in the single `Spectrum PS Ticket Settings` document to
-  the channel. If `add_all_administrators` is enabled, also include users with
-  the `Administrator` role. User IDs are de-duplicated and existing channel
-  members are skipped. Only candidates with a matching `Raven User` record are
-  passed to Raven; successfully added users are logged, and candidates without
-  a Raven User record are logged as warnings and skipped.
+- Add the users from `spectrum_ps.chat.auto_members.get_ticket_chat_auto_add_users`
+  (the single `Spectrum PS Ticket Settings` document) to the channel:
+  - every user in `users_to_add_to_chat_channels`, and
+  - if `add_all_administrators` is enabled, every user with the `Administrator`
+    or `System Manager` role, except technicians (users with the `Technician`
+    role or a `Technician` record). A technician listed in the table is still
+    added.
+  User IDs are de-duplicated and existing channel members are skipped. Disabled
+  users and users without a `Raven User` record are skipped and logged as
+  warnings; added users are logged.
 - Require a Customer. For the Customer and each linked Realtor: if they have no
   active Sales Order, link this one. If another active order is linked, replace
   it unless `KEEP_ACTIVE_TICKET_AS_ACTIVE_ON_NEW_TICKET` is enabled and that
@@ -584,6 +588,18 @@ the `custom_raven_channel` of a Sales Order.
   ticket's customer or realtors instead (`sync_sales_order_realtors`).
 - Assigning a technician still adds them through the ToDo hook, so a removed
   technician who is assigned again rejoins the chat.
+
+## Auto-added Ticket Chat Members Preview (Admin App)
+
+`spectrum_ps.chat.auto_members.preview_auto_add_users` (GET or POST, needs read
+on `Spectrum PS Ticket Settings`) returns who a new ticket's chat would get,
+using the same `get_auto_add_candidates` as the Sales Order `after_insert` hook.
+Pass `add_all_administrators` and `users` (list of user ids) to preview unsaved
+settings; leave both out for the saved ones. `users` entries carry `reasons`
+(`manual`, `role`), the auto-add `roles` the user has, and `skipped`
+(`disabled` / `no_raven_user`, else null). `excluded` lists administrators the
+role rule leaves out because they are technicians. The admin app's Settings
+page shows this list live under the chat settings.
 
 ## Email Notifications
 
