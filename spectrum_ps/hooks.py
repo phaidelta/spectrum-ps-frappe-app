@@ -197,7 +197,10 @@ doc_events = {
 		"on_submit": "spectrum_ps.spectrum_ps.doc_events.sales_invoice.on_sales_invoice_submit"
 	},
 	"Payment Entry": {
-		"on_submit": "spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_payment_entry_submit",
+		"on_submit": [
+			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_payment_entry_submit",
+			"spectrum_ps.spectrum_ps.doc_events.payment_entry.on_payment_entry_submit",
+		],
 	},
 	"Raven Message": {
 		"before_insert": "spectrum_ps.spectrum_ps.doc_events.raven_message.validate_outbound_whatsapp",
