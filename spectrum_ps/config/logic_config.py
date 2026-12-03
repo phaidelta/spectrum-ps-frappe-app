@@ -21,3 +21,6 @@ SYSTEM_MANAGER_COMPANION_ROLES = [
 	"Accounts Manager",
 	"Stock Manager",
 ]
+# Who may add or remove staff and technicians in a ticket's chat (admin app, conversation details).
+# Technicians can write Sales Orders, so Sales Order permission alone is not enough.
+MANAGE_TICKET_CHAT_MEMBERS_ROLES = ["System Manager", "Sales Manager"]
