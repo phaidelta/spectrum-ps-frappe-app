@@ -374,6 +374,8 @@ fixtures = [
 					"Sales invoice notification",
 					"Sales Order Completed",
 					"Sales Order Created",
+					"Sales Order Created - Realtor",
+					"Sales Order Completed - Realtor",
 				],
 			]
 		],

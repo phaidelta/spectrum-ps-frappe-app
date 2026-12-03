@@ -428,6 +428,10 @@ Address and Sales Order together.
   `email_id` and `gender` are copied to the new Customer, and `customer_name`
   falls back to `first_name last_name`. ERPNext creates the primary Contact
   from the mobile number and email; one is created here only if it did not.
+- A valid `customer_details.email_id` (or `email`) is stored as the Sales
+  Order's `contact_email`, also for an existing customer. Emails about the order
+  (the `Sales Order Created` / `Sales Order Completed` Notifications) go to that
+  address, not to the customer's older contact email.
 - `customer_address: "custom"` creates an Address from `custom_address` linked to
   the Customer.
 - `realtor` may be a Realtor ID, realtor details, or a list of either. Details
@@ -446,6 +450,15 @@ Address and Sales Order together.
 - The Sales Order is created with priority `Low`, ticket status `New`, notes
   from `order.notes` or `order.custom_notes`, and a delivery date 7 days after
   the transaction date when not given.
+
+## Email Notifications
+
+The Notification fixtures (`fixtures/notification.json`) send the order emails.
+Customer emails go to the order's `contact_email`. `Sales Order Created -
+Realtor` and `Sales Order Completed - Realtor` send realtor-worded emails to the
+`email_id` of each row in the Sales Order's realtors table
+(`custom_other_linked_customers`), which is the email given for that order.
+Invoices and payment confirmations go to the customer only.
 
 ## Related Behavior Outside Document Hooks
 

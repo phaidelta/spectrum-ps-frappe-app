@@ -387,5 +387,91 @@
         "condition": null
       }
     ]
+  },
+  {
+    "doctype": "Notification",
+    "name": "Sales Order Created - Realtor",
+    "channel": "Email",
+    "event": "New",
+    "document_type": "Sales Order",
+    "enabled": 1,
+    "is_standard": 0,
+    "module": null,
+    "slack_channel": null,
+    "subject": "You have been added as the realtor for ticket {{ doc.name }}",
+    "date_changed": null,
+    "datetime_changed": null,
+    "days_in_advance": 0,
+    "minutes_offset": 0,
+    "datetime_last_run": null,
+    "value_changed": null,
+    "sender": "Spectrum PS",
+    "send_system_notification": 0,
+    "notification_type": "Alert",
+    "sender_email": "narayan.b@phaidelta.com",
+    "condition_type": "Python",
+    "condition": "doc.custom_other_linked_customers",
+    "filters": null,
+    "set_property_after_alert": null,
+    "property_value": null,
+    "send_to_all_assignees": 0,
+    "message_type": "Markdown",
+    "message": "<p>Hello,</p>\n\n<p>You have been added as the realtor for ticket <strong>{{ doc.name }}</strong> for {{ doc.customer_name }}.</p>\n\n<p><strong>Service Type:</strong> {{ doc.custom_ticket_type | replace('[', '') | replace(']', '') | replace('\"', '') }}</p>\n\n<p><strong>Service Address:</strong><br>\n{{ doc.address_display }}</p>\n\n<p>You will receive updates on this ticket by WhatsApp and email.</p>\n\n<p>Thank you,<br>Spectrum Property Services</p>",
+    "attach_print": 0,
+    "print_format": null,
+    "attach_files": "",
+    "from_attach_field": null,
+    "recipients": [
+      {
+        "receiver_by_document_field": "email_id,custom_other_linked_customers",
+        "receiver_by_role": null,
+        "cc": null,
+        "bcc": null,
+        "condition": null
+      }
+    ]
+  },
+  {
+    "doctype": "Notification",
+    "name": "Sales Order Completed - Realtor",
+    "channel": "Email",
+    "event": "Value Change",
+    "document_type": "Sales Order",
+    "enabled": 1,
+    "is_standard": 0,
+    "module": null,
+    "slack_channel": null,
+    "subject": "Ticket {{ doc.name }} for {{ doc.customer_name }} has been marked as \"Completed\"",
+    "date_changed": null,
+    "datetime_changed": null,
+    "days_in_advance": 0,
+    "minutes_offset": 0,
+    "datetime_last_run": null,
+    "value_changed": "custom_ticket_status",
+    "sender": "Spectrum PS",
+    "send_system_notification": 0,
+    "notification_type": "Alert",
+    "sender_email": "narayan.b@phaidelta.com",
+    "condition_type": "Python",
+    "condition": "doc.custom_ticket_status == \"Completed\" and doc.custom_other_linked_customers",
+    "filters": null,
+    "set_property_after_alert": null,
+    "property_value": null,
+    "send_to_all_assignees": 0,
+    "message_type": "Markdown",
+    "message": "<p>Hello,</p>\n\n<p>Ticket <strong>{{ doc.name }}</strong> for {{ doc.customer_name }}, for which you are the realtor, has been marked as completed.</p>\n\n<p>Thank you for working with Spectrum Property Services.</p>",
+    "attach_print": 0,
+    "print_format": null,
+    "attach_files": "",
+    "from_attach_field": null,
+    "recipients": [
+      {
+        "receiver_by_document_field": "email_id,custom_other_linked_customers",
+        "receiver_by_role": null,
+        "cc": null,
+        "bcc": null,
+        "condition": null
+      }
+    ]
   }
 ]
