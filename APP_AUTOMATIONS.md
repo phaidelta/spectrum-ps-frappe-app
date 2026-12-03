@@ -13,6 +13,13 @@ Registered on `on_update` by
 
 - If the user has the `Spectrum PS User` role but not the `Raven User` role,
   add `Raven User` and show an alert. The handler does not remove roles.
+- If the user has `System Manager`, add any of `SYSTEM_MANAGER_COMPANION_ROLES`
+  (`config/logic_config.py`: Sales Manager, Sales Master Manager, Item Manager,
+  Accounts Manager, Stock Manager) they lack and that exist on the site, and
+  show an alert. ERPNext gives System Manager no rights on business doctypes
+  such as Item Price, Item or Sales Invoice cancel; only the first user made by
+  the setup wizard gets every role. Removing System Manager does not remove
+  these roles.
 - If the user has the `Technician` role and no `Technician` DocType record is
   linked to that user, create one with `user` set to the User document and
   `technician_name` set to the user's full name (or the user ID if no full name
@@ -287,6 +294,24 @@ Order has no channel, and System Manager users are retained.
 - Errors while preparing/queuing the message are caught and written to the
   error log; they do not prevent invoice submission.
 
+`Payment Entry.on_submit` also calls
+`spectrum_ps.spectrum_ps.doc_events.payment_entry.on_payment_entry_submit`,
+after the Paid-ticket check in "Payments and Paid Tickets".
+
+- Only payments received (`payment_type` `Receive`) from a Customer are handled.
+- The ticket is a Sales Order the payment references directly, otherwise the
+  first Sales Order on a referenced Sales Invoice's items. Without one, log and
+  skip.
+- Queue the `TEMPLATE_PAYMENT_RECEIVED` WhatsApp template to the paying Customer
+  with `customer_name`, `amount` (formatted in the paid-from currency),
+  `order_id` and `payment_link`, a PDF link to the Payment Entry that opens
+  without a login (Document Share Key). Realtors are not sent payments. While
+  the template ID is empty, log an error and skip.
+- Post a System message in the ticket channel noting the WhatsApp notification
+  and its recipient.
+- Errors while preparing/queuing the message are caught and written to the
+  error log; they do not prevent the payment from being submitted.
+
 `Raven User.after_insert` and `Raven User.on_trash` manage membership in the
 `Customer communications` Raven Workspace via
 `spectrum_ps.spectrum_ps.doc_events.raven_user`.
@@ -337,6 +362,8 @@ Both `after_install` and `after_migrate` call `spectrum_ps.setup.run_setup`.
 This setup is intended to be repeatable:
 
 - Ensure the app's `Technician` and `Spectrum PS User` roles exist.
+- Give every existing System Manager (other than Administrator) the missing
+  `SYSTEM_MANAGER_COMPANION_ROLES`, as the User hook above does for new saves.
 - Before adding Technician custom permissions on Sales Order, Raven Channel,
   Raven User, Raven Workspace Member, and Customer, copy any standard role
   permissions not already overridden into `Custom DocPerm`. Frappe uses

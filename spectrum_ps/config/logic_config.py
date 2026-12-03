@@ -8,3 +8,13 @@ INACTIVE_TICKET_STATUSES = ["Cancelled", "Paid"]
 CUSTOMER_MESSAGE_EXCLUDED_TICKET_STATUSES = ["Cancelled", "Paid"]
 TECHNICIAN_INACTIVE_TICKET_STATES = ["Cancelled", "Completed", "Paid"]
 KEEP_ACTIVE_TICKET_AS_ACTIVE_ON_NEW_TICKET = False
+# ERPNext gives System Manager no rights on business doctypes (Item Price, Item, Sales Invoice
+# cancel, ...). Users with System Manager also get these, so admins can do everything the admin UI
+# offers. Only the first user made by the setup wizard gets every role automatically.
+SYSTEM_MANAGER_COMPANION_ROLES = [
+	"Sales Manager",
+	"Sales Master Manager",
+	"Item Manager",
+	"Accounts Manager",
+	"Stock Manager",
+]
