@@ -78,12 +78,12 @@ class TestPartyRavenBots(IntegrationTestCase):
 
 		with (
 			patch.object(get_users, "clear_cache") as clear_cache,
-			patch.object(raven_bots.frappe.db.after_commit, "add") as after_commit,
+			patch.object(raven_bots.frappe.db, "after_commit") as after_commit,
 		):
 			raven_bots.clear_raven_user_list_cache()
 
 		clear_cache.assert_called_once_with()
-		after_commit.assert_called_once_with(clear_cache)
+		after_commit.add.assert_called_once_with(clear_cache)
 
 
 class TestRealtorBotName(IntegrationTestCase):
