@@ -244,7 +244,7 @@ def get_sales_order_by_raven_channel(channel_id: str):
 
 
 def get_inactive_sales_order_by_raven_channel(channel_id: str):
-	"""A Raven Channel's Sales Order when that ticket is inactive (cancelled, or Paid/Cancelled status).
+	"""A Raven Channel's Sales Order when that ticket is inactive (cancelled, or Closed/Cancelled status).
 
 	Returns a dict with `name`, `custom_ticket_status` and `docstatus`, or None when the channel has no
 	Sales Order or its ticket is active.

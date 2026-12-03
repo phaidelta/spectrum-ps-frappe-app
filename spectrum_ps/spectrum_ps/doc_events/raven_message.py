@@ -140,7 +140,7 @@ def send_outbound_whatsapp_attachment(doc, method=None):
 
 
 def _note_inactive_ticket_channel(doc):
-	"""Staff wrote in the channel of a Paid or cancelled ticket: say in the channel that it went nowhere."""
+	"""Staff wrote in the channel of a Closed or cancelled ticket: say in the channel that it went nowhere."""
 	order = get_inactive_sales_order_by_raven_channel(doc.channel_id)
 	if not order:
 		return  # not a Sales Order channel
