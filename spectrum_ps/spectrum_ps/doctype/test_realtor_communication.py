@@ -241,6 +241,7 @@ class TestOutboundToRealtors(IntegrationTestCase):
 			),
 			patch.object(raven_message.frappe.db, "get_value", return_value="+15550001111") as get_value,
 			patch.object(raven_message, "send_whatsapp_message", return_value="SM1") as send,
+			patch.object(raven_message, "record_outbound_message"),
 		):
 			raven_message.deliver_to_whatsapp("MSG-1", "TKT-0001", "CUST-A", body="hi")
 			raven_message.deliver_to_whatsapp(
