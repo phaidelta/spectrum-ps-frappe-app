@@ -22,6 +22,13 @@ from spectrum_ps.messaging import (
 	set_active_sales_order,
 )
 from spectrum_ps.utils import post_ticket_system_message
+from spectrum_ps.whatsapp_context import (
+	location_persistent_action,
+	location_plain_text,
+	location_title,
+	whatsapp_quote_for_raven_message,
+	whatsapp_quote_for_text,
+)
 from spectrum_ps.whatsapp_media import MEDIA_LINK_TTL_SECONDS, get_public_media_url, is_image
 
 logger = get_logger()
@@ -81,21 +88,34 @@ def _is_staff_message(doc) -> bool:
 	return bool(doc.channel_id)
 
 
-def format_whatsapp_body(sender_label: str, text: str | None) -> str:
-	"""`*Sender*:` and the text on the next line, or just `*Sender*` above an attachment with no caption."""
+def format_whatsapp_body(sender_label: str, text: str | None, quote: str | None = None) -> str:
+	"""`*Sender*:` and the text on the next line, or just `*Sender*` above an attachment with no caption.
+
+	A reply puts its `quote` line (`> Name: original text`) between the sender and the text, since
+	Twilio cannot send a WhatsApp reply that quotes the original message itself.
+	"""
+	lines = [quote] if quote else []
 	if text:
-		return "*{sender}*:\n{body}".format(sender=sender_label, body=text)
+		lines.append(text)
+	if lines:
+		return "*{sender}*:\n{body}".format(sender=sender_label, body="\n".join(lines))
 	return "*{sender}*".format(sender=sender_label)
 
 
-def reach_out_template(sender_label: str, text: str | None, file_url: str | None = None) -> dict:
+def reach_out_template(
+	sender_label: str, text: str | None, file_url: str | None = None, location=None
+) -> dict:
 	"""Template used when the 24-hour window is closed.
 
 	An attachment is not in the template; it is held and sent when the customer taps continue.
+	WhatsApp templates cannot carry a location pin, so a location goes as its map link.
 	"""
 	if file_url:
 		sent = _("sent an image") if is_image(file_url) else _("sent a file")
 		text = f"{text} ({sent})" if text else sent
+	if location:
+		shared = _("shared a location: {0}").format(location_plain_text(location).removeprefix("📍 "))
+		text = f"{text} ({shared})" if text else shared
 
 	return {
 		"content_sid": TEMPLATE_REACH_OUT_MESSAGE,
@@ -168,7 +188,9 @@ def _forward_staff_message(doc):
 
 	sender = frappe.get_doc("User", doc.owner)
 	sender_name = (sender.first_name or sender.full_name or sender.name).strip()
-	body_ = format_whatsapp_body(sender_name, body)
+	# A reply in Raven quotes the message it answers, since WhatsApp can't show it as a reply
+	quote = whatsapp_quote_for_raven_message(doc.get("linked_message")) if doc.get("is_reply") else None
+	body_ = format_whatsapp_body(sender_name, body, quote)
 	template = reach_out_template(sender_name, body, file_url)
 
 	# The customer only gets here when this is (or can become) their active Sales Order.
@@ -204,7 +226,8 @@ def relay_whatsapp_message_to_parties(sales_order_name: str, sender, messages: l
 
 	Everyone on the Sales Order (its Customer and all its Realtors) is in one group conversation.
 	`sender` is the Customer or Realtor document who wrote. `messages` are the Raven messages their
-	WhatsApp message became, each with `name`, `text` and `file`. Realtors are switched to this order so
+	WhatsApp message became, each with `name`, `text` and `file`, and optionally `location` (sent on
+	as a location pin), `reply_to` or `quoted_text` (quoted above the text). Realtors are switched to this order so
 	their reply comes back here. The customer is skipped when another order is their active one, the
 	same rule that stops staff messaging them from a non-active ticket.
 	"""
@@ -213,6 +236,12 @@ def relay_whatsapp_message_to_parties(sales_order_name: str, sender, messages: l
 
 	sales_order = frappe.get_doc("Sales Order", sales_order_name)
 	label = whatsapp_party_label(sender)
+	quotes = {
+		message.get("name"): whatsapp_quote_for_raven_message(message.get("reply_to"))
+		or whatsapp_quote_for_text(message.get("quoted_text"))
+		for message in messages
+		if message.get("reply_to") or message.get("quoted_text")
+	}
 
 	for party_doctype, party in get_sales_order_parties(sales_order):
 		if (party_doctype, party) == (sender.doctype, sender.name):
@@ -234,6 +263,7 @@ def relay_whatsapp_message_to_parties(sales_order_name: str, sender, messages: l
 		for message in messages:
 			text = _clean(message.get("text"))
 			file_url = message.get("file")
+			location = message.get("location")
 			frappe.enqueue(
 				"spectrum_ps.spectrum_ps.doc_events.raven_message.deliver_to_whatsapp",
 				queue="short",
@@ -242,9 +272,10 @@ def relay_whatsapp_message_to_parties(sales_order_name: str, sender, messages: l
 				sales_order=sales_order.name,
 				customer=party,
 				party_doctype=party_doctype,
-				body=format_whatsapp_body(label, text),
-				template=reach_out_template(label, text, file_url),
+				body=format_whatsapp_body(label, text, quotes.get(message.get("name"))),
+				template=reach_out_template(label, text, file_url, location),
 				file_url=file_url,
+				location=dict(location) if location else None,
 			)
 
 
@@ -307,10 +338,14 @@ def deliver_to_whatsapp(
 	template: dict | None = None,
 	file_url: str | None = None,
 	party_doctype: str = "Customer",
+	location: dict | None = None,
 ):
-	"""Background job: send the message (and its attachment, if any) through Twilio.
+	"""Background job: send the message (and its attachment or location, if any) through Twilio.
 
 	`customer` is the recipient's document name and `party_doctype` its doctype (Customer or Realtor).
+	A `location` goes as a WhatsApp location pin named `<sender>: <place>`. The sent message's SID is
+	recorded in the outbound queue against `message_id`, so a WhatsApp reply to it can be linked to
+	the Raven message.
 	"""
 
 	key = f"spectrum_ps:raven_out:{message_id}:{party_doctype}:{customer}"
@@ -342,6 +377,13 @@ def deliver_to_whatsapp(
 
 	logger.info(f"Sending WhatsApp message to {party_doctype} {customer} with mobile no. {mobile}")
 
+	persistent_action = None
+	if location:
+		# A location message's text is the pin's name; WhatsApp shows it without formatting
+		persistent_action = location_persistent_action(location)
+		sender = (body or "").split("\n", 1)[0].strip("*: ")
+		body = f"{sender}: {location_title(location)}" if sender else location_title(location)
+
 	try:
 		sid = send_whatsapp_message(
 			to=mobile,
@@ -349,6 +391,7 @@ def deliver_to_whatsapp(
 			template=template,
 			media_url=media_url,
 			on_template_fallback=hold_attachment if media_url else None,
+			persistent_action=persistent_action,
 		)
 	except Exception:
 		frappe.log_error(
@@ -358,6 +401,29 @@ def deliver_to_whatsapp(
 		return
 
 	frappe.cache.set_value(key, sid, expires_in_sec=86400)
+	if sid:
+		record_outbound_message(message_id, customer, party_doctype, body, sid)
+
+
+def record_outbound_message(message_id: str, recipient: str, recipient_type: str, body: str | None, sid: str):
+	"""Log a message sent to WhatsApp with its Twilio SID, so a reply to it finds its Raven message."""
+	try:
+		frappe.get_doc(
+			{
+				"doctype": "Customer Message Outbound Queue",
+				"recipient_type": recipient_type,
+				"recipient": recipient,
+				"message": body,
+				"status": "Sent",
+				"raven_message": message_id if frappe.db.exists("Raven Message", message_id) else None,
+				"message_sid": sid,
+			}
+		).insert(ignore_permissions=True)
+	except Exception:
+		frappe.log_error(
+			title="Raven → WhatsApp: sent message could not be logged",
+			message=f"Message: {message_id}\nSID: {sid}\n{frappe.get_traceback()}",
+		)
 
 
 PENDING_ATTACHMENTS_CACHE_PREFIX = "spectrum_ps:pending_whatsapp_attachments:"

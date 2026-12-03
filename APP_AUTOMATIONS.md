@@ -292,6 +292,13 @@ Order has no channel, and System Manager users are retained.
   Text is stripped from Raven's HTML representation and the
   sender's first name is prepended as `*Name*:`. An attachment without a
   caption is sent with just `*Name*`.
+- Replies: when the staff message is a Raven reply (`is_reply` with
+  `linked_message`), a quote line `> Name: text…` (the original's sender, as
+  `Name (Customer)` / `Name (Realtor)` for a bot, and its text cut to 80
+  characters, or "📷 Photo" / "📎 File") goes between the sender line and the
+  text. Twilio cannot send a WhatsApp reply that quotes a message itself, so
+  the quote is part of the text. The closed-window template carries the text
+  without the quote.
 - Images and files are sent as a WhatsApp attachment (`media_url`). Twilio
   fetches the file itself: public files are linked directly; private files (all
   Raven uploads) get a random token, valid for 7 days, served by
@@ -306,6 +313,10 @@ Order has no channel, and System Manager users are retained.
   doctype. Missing phone numbers, attachments that cannot be shared and Twilio
   failures are recorded in the error log; a cache key per message and
   recipient (doctype and name) prevents duplicate delivery.
+- Every message sent (free-form or template fallback) is logged as a
+  `Customer Message Outbound Queue` row with status `Sent`, its Raven message
+  and its Twilio SID (`message_sid`), so a WhatsApp reply to it can be linked
+  to the Raven message (see the webhook below).
 - A message is rejected before insertion when the Customer already has a
   different active Sales Order, so the after-insert delivery does not override
   an existing different active order.
@@ -437,7 +448,20 @@ active order they are a party to); the first one with an active order is the
 sender. It makes sure their Raven Bot is in that order's channel and posts the
 message through that bot. The inbound queue row records the sender's doctype.
 
-- A message with neither text nor attachments is ignored.
+- A message with neither text, attachments nor a location is ignored.
+- Reactions never reach the webhook (Twilio does not forward them), and
+  WhatsApp does not offer live location to business accounts.
+- A shared location (`Latitude`/`Longitude`, plus `Label` and `Address` for a
+  place pin) is posted as a Text message: `📍 Label, Address` (or "Location")
+  and a Google Maps link. The inbound queue row's message holds the same in
+  plain text.
+- A reply (`OriginalRepliedMessageSid`) is posted as a Raven reply
+  (`is_reply`, `linked_message`) to the Raven message the original became or
+  was sent from, found by SID in the inbound queue (`message_sid`) or the
+  outbound queue (`message_sid`), when that message is in the same channel.
+  Otherwise (e.g. a reply to a template notification) the original's text is
+  fetched from Twilio and posted as a blockquote above the reply's text. Only
+  the first posted message carries the reply.
 - Each attachment (`NumMedia`, `MediaUrl<n>`, `MediaContentType<n>`) is
   downloaded from Twilio with the account credentials, saved as a private File
   named `whatsapp-<MessageSid>-<n>.<ext>`, and posted as its own Raven Image or
@@ -450,7 +474,13 @@ message through that bot. The inbound queue row records the sender's doctype.
   Realtors, and the Customer's message goes to every Realtor. They are labelled
   `*Name (Realtor)*:` or `*Name (Customer)*:` by the sender's doctype, using
   `customer_name` or `realtor_name`. Recipients get the same delivery job, attachment handling and
-  24-hour-window template fallback as staff messages. Each realtor recipient's
+  24-hour-window template fallback as staff messages. A reply is relayed with
+  the same `> Name: text…` quote line as staff replies (or the fetched
+  original text). A location is relayed as a WhatsApp location pin
+  (`PersistentAction=geo:<lat>,<lng>|<address>`) named
+  `Name (Customer): <place>`; templates cannot carry a pin, so the
+  closed-window template says "shared a location: <place>: <maps link>".
+  Each realtor recipient's
   active order is switched to this order. The customer is skipped when a
   different order is their active one. Relay errors are logged and do not fail
   the webhook.
