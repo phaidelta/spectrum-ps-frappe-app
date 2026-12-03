@@ -16,6 +16,11 @@
   },
   {
     "doctype": "Workflow Action Master",
+    "name": "Close",
+    "workflow_action_name": "Close"
+  },
+  {
+    "doctype": "Workflow Action Master",
     "name": "Confirm",
     "workflow_action_name": "Confirm"
   },

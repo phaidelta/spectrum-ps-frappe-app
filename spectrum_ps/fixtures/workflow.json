@@ -22,7 +22,8 @@
       { "state": "On Hold", "doc_status": "1", "allow_edit": "All" },
       { "state": "Reopened", "doc_status": "1", "allow_edit": "All" },
       { "state": "Cancelled", "doc_status": "1", "allow_edit": "All" },
-      { "state": "Paid", "doc_status": "1", "allow_edit": "System Manager" }
+      { "state": "Paid", "doc_status": "1", "allow_edit": "System Manager" },
+      { "state": "Closed", "doc_status": "1", "allow_edit": "System Manager" }
     ],
     "transitions": [
       {
@@ -173,6 +174,12 @@
         "state": "Completed",
         "action": "Payment",
         "next_state": "Paid",
+        "allowed": "System Manager"
+      },
+      {
+        "state": "Paid",
+        "action": "Close",
+        "next_state": "Closed",
         "allowed": "System Manager"
       }
     ]

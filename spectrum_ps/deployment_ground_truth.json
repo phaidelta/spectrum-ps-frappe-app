@@ -141,6 +141,7 @@
       "Accept",
       "Assign",
       "Cancel",
+      "Close",
       "Confirm",
       "Payment",
       "Put on Hold",
@@ -154,6 +155,7 @@
       "Accepted",
       "Assigned",
       "Cancelled",
+      "Closed",
       "Completed",
       "In Progress",
       "New",
@@ -181,7 +183,8 @@
         {"state": "On Hold", "doc_status": 1, "allow_edit": "All"},
         {"state": "Reopened", "doc_status": 1, "allow_edit": "All"},
         {"state": "Cancelled", "doc_status": 1, "allow_edit": "All"},
-        {"state": "Paid", "doc_status": 1, "allow_edit": "System Manager"}
+        {"state": "Paid", "doc_status": 1, "allow_edit": "System Manager"},
+        {"state": "Closed", "doc_status": 1, "allow_edit": "System Manager"}
       ],
       "transitions": [
         {"state": "New", "action": "Assign", "next_state": "Assigned", "allowed": "System Manager"},
@@ -208,7 +211,8 @@
         {"state": "Reopened", "action": "Assign", "next_state": "Assigned", "allowed": "All"},
         {"state": "Reopened", "action": "Start Work", "next_state": "In Progress", "allowed": "All"},
         {"state": "Assigned", "action": "Reject", "next_state": "On Hold", "allowed": "All"},
-        {"state": "Completed", "action": "Payment", "next_state": "Paid", "allowed": "System Manager"}
+        {"state": "Completed", "action": "Payment", "next_state": "Paid", "allowed": "System Manager"},
+        {"state": "Paid", "action": "Close", "next_state": "Closed", "allowed": "System Manager"}
       ]
     }
   },
