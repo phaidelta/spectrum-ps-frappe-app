@@ -1,8 +1,12 @@
 import frappe
 from frappe import _
-from frappe.utils import cint
+from frappe.utils import cint, formatdate, get_fullname
 
-from spectrum_ps.config.free_form_messages import TICKET_DETAILS_MESSAGE
+from spectrum_ps.config.free_form_messages import (
+	TICKET_DETAILS_MESSAGE,
+	TICKET_DETAILS_NOTES_LINE,
+	TICKET_DETAILS_TECHNICIAN_LINE,
+)
 from spectrum_ps.utils import get_cached_doc_or_none
 from spectrum_ps.whatsapp_media import attach_file_to_message, save_inbound_media
 
@@ -97,6 +101,79 @@ def post_whatsapp_message_to_channel(bot, channel_id: str, form_data, body: str)
 	return posted
 
 
+# What customers and realtors see as the ticket status. The technician is only announced to them once
+# they accept (see `handle_accepted`), so an assigned-but-not-accepted ticket still reads as received.
+CUSTOMER_STATUS_LABELS = {
+	"New": "Received",
+	"Assigned": "Received",
+	"Accepted": "Technician assigned",
+}
+
+# Statuses in which the customer is not told who the technician is
+STATUSES_WITHOUT_TECHNICIAN = {"New", "Assigned", "Cancelled"}
+
+MAX_NOTES_LENGTH = 300
+
+
+def _get_ticket_technician(so) -> str | None:
+	"""Full name of the ticket's assigned technician: the first `_assign` user, else an item's technician."""
+	assignees = frappe.parse_json(getattr(so, "_assign", None) or "[]") or []
+	technician = assignees[0] if assignees else None
+
+	if not technician:
+		technician = next(
+			(item.custom_assigned_technician for item in so.items if item.get("custom_assigned_technician")),
+			None,
+		)
+
+	return get_fullname(technician) if technician else None
+
+
+def _format_address(address_doc) -> str:
+	if address_doc is None:
+		return ""
+
+	return ", ".join(
+		part
+		for part in (
+			address_doc.address_line1,
+			address_doc.address_line2,
+			address_doc.city,
+			address_doc.state,
+			address_doc.pincode,
+			address_doc.country,
+		)
+		if part
+	)
+
+
+def get_ticket_details_message(so) -> str:
+	"""The "Show more" reply: a customer-appropriate summary of the Sales Order (ticket)."""
+	customer_address = getattr(so, "customer_address", None)
+	address_doc = get_cached_doc_or_none("Address", customer_address) if customer_address else None
+
+	status = getattr(so, "custom_ticket_status", None) or ""
+	transaction_date = getattr(so, "transaction_date", None)
+
+	optional_lines = ""
+	if status not in STATUSES_WITHOUT_TECHNICIAN and (technician := _get_ticket_technician(so)):
+		optional_lines += TICKET_DETAILS_TECHNICIAN_LINE.format(technician=technician)
+
+	if notes := (getattr(so, "custom_notes", None) or "").strip():
+		if len(notes) > MAX_NOTES_LENGTH:
+			notes = notes[: MAX_NOTES_LENGTH - 1].rstrip() + "…"
+		optional_lines += TICKET_DETAILS_NOTES_LINE.format(notes=notes)
+
+	return TICKET_DETAILS_MESSAGE.format(
+		order_id=getattr(so, "name", None) or "details",
+		status=CUSTOMER_STATUS_LABELS.get(status, status) or "-",
+		service_type=" / ".join(item.item_name for item in so.items if item.item_name) or "-",
+		location=_format_address(address_doc) or "-",
+		requested_on=formatdate(transaction_date) if transaction_date else "-",
+		optional_lines=optional_lines,
+	)
+
+
 # Customer Bot
 def handle_incoming_message(form_data, customer) -> str | None:
 	"""Answer button taps directly. `customer` is the sender: a Customer or a Realtor document."""
@@ -107,33 +184,7 @@ def handle_incoming_message(form_data, customer) -> str | None:
 				# What we can actually do is get which message is the reply,
 				# find it in the outbound list, and use the referenced doc of that.
 				if (latest_so := get_customer_recent_so(customer)) is not None:
-					address_doc = (
-						get_cached_doc_or_none("Address", latest_so.customer_address)
-						if latest_so.customer_address is not None
-						else None
-					)
-
-					work_type = " / ".join(item.item_name for item in latest_so.items if item.item_name)
-
-					address = (
-						", ".join(
-							part
-							for part in (
-								address_doc.address_line1,
-								address_doc.city,
-								address_doc.state,
-								address_doc.country,
-							)
-							if part
-						)
-						if address_doc is not None
-						else ""
-					)
-
-					return TICKET_DETAILS_MESSAGE.format(
-						service_type=work_type,
-						location=address,
-					)
+					return get_ticket_details_message(latest_so)
 				else:
 					# TODO: This should not happen
 					return "Sorry! You currently don't have any active Tickets. If this is a mistake, please contact us."
