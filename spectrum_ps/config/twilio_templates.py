@@ -5,3 +5,10 @@ TEMPLATE_TECHNICIAN_ASSIGNMENT_ACCEPTED = "HXdf7ccb428ee2161ee3c3e804c6a0c41e"
 TEMPLATE_ORDER_COMPLETE = "HXc532e54549e0a4655f65fd379988a9f6"
 TEMPLATE_SALES_INVOICE = "HXa2d1c0890e64450d7f9bffcb11683b41"
 TEMPLATE_REACH_OUT_MESSAGE = "HX5edfd4af77fea1daf05e7f073ab90bbe"
+
+# Realtor versions of the ticket notifications, worded for someone who is the realtor on a ticket rather
+# than its customer. Variables: realtor_name, customer_name, order_id, plus the customer template's own.
+# Empty until the template is approved in Twilio: realtors then get the customer template instead.
+TEMPLATE_REALTOR_ORDER_GREETINGS = ""
+TEMPLATE_REALTOR_TECHNICIAN_ASSIGNMENT_ACCEPTED = ""
+TEMPLATE_REALTOR_ORDER_COMPLETE = ""
