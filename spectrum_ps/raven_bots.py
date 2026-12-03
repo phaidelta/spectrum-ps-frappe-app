@@ -70,3 +70,17 @@ def delete_bot_raven_user(raven_user: str):
 		del frappe.local.message_log[messages_before:]  # drop the "linked with" error message
 		frappe.db.set_value(RAVEN_USER, raven_user, {"enabled": 0, "bot": None})
 		frappe.log(f"Raven User `{raven_user}` is still linked (bot messages); disabled it instead")
+
+
+def clear_raven_user_list_cache():
+	"""Clear Raven's cached user list now and again after this transaction commits.
+
+	Raven caches `raven.api.raven_users.get_users` (the list every chat app reads names from) and clears
+	it when a Raven User is saved, but before the transaction commits. A request that reads the list in
+	between caches the old rows (for example a new bot's Raven User still named after the bot ID), and
+	they stay until the next Raven User save. Clearing again after commit drops that stale copy.
+	"""
+	from raven.api.raven_users import get_users
+
+	get_users.clear_cache()
+	frappe.db.after_commit.add(get_users.clear_cache)
