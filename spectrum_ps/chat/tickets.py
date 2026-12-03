@@ -17,6 +17,12 @@ def _as_chat_ticket(so_doc, address_doc, todo_doc):
 		"id": so_doc.name,
 		"title": title,
 		"customerName": so_doc.customer,
+		"customerDisplayName": so_doc.customer_name,
+		"serviceTypes": [item.item_name for item in so_doc.items if item.item_name],
+		"priority": so_doc.get("custom_priority"),
+		"notes": so_doc.get("custom_notes"),
+		"requestedDate": so_doc.transaction_date,
+		"realtorCount": len(so_doc.get("custom_other_linked_customers") or []),
 		"customerAddress": {
 			"address_title": address_doc.address_title,
 			"address_type": address_doc.address_type,

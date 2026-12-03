@@ -431,6 +431,15 @@ message through that bot. The inbound queue row records the sender's doctype.
   active order is switched to this order. The customer is skipped when a
   different order is their active one. Relay errors are logged and do not fail
   the webhook.
+- Quick-reply button taps (`ButtonPayload`) are answered directly in the
+  webhook reply instead of being posted to the channel. "Show more" on the
+  greeting (`btn_order_greet_show_more`) replies with the sender's active (else
+  latest) ticket: ticket ID, status, services, full address, request date, and,
+  when set, the technician's name and the order notes (cut to 300 characters).
+  The status reads `Received` for `New` and `Assigned` and `Technician assigned`
+  for `Accepted`; the technician is left out while the ticket is `New`,
+  `Assigned` or `Cancelled`, since customers are only told about the technician
+  once they accept. The wording is in `config/free_form_messages.py`.
 
 ## Sales Order Creation API
 
