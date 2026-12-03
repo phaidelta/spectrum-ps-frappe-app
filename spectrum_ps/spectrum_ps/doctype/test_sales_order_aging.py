@@ -1,6 +1,5 @@
 import json
 from pathlib import Path
-from unittest.mock import patch
 
 import frappe
 from frappe.email.doctype.notification.notification import get_context
@@ -20,23 +19,8 @@ def ticket(**values):
 
 
 class TestSalesOrderAging(IntegrationTestCase):
-	def matches(self, doc, open_todo=False):
-		"""Evaluate the condition as Frappe does, with or without an open ToDo (assignment) for the ticket."""
-		queries = []
-
-		def exists(doctype, filters=None, *args, **kwargs):
-			queries.append((doctype, filters))
-			return "TODO-1" if open_todo else None
-
-		with patch.object(frappe.db, "exists", side_effect=exists):
-			result = bool(frappe.safe_eval(aging_notification()["condition"], None, get_context(doc)))
-
-		for doctype, filters in queries:
-			self.assertEqual(doctype, "ToDo")
-			self.assertEqual(
-				filters, {"reference_type": "Sales Order", "reference_name": doc.name, "status": "Open"}
-			)
-		return result
+	def matches(self, doc):
+		return bool(frappe.safe_eval(aging_notification()["condition"], None, get_context(doc)))
 
 	def test_runs_daily_three_days_after_creation(self):
 		notification = aging_notification()
@@ -49,11 +33,12 @@ class TestSalesOrderAging(IntegrationTestCase):
 		# Frappe's safe_eval rejects attributes starting with "_" (e.g. doc._assign / doc.get("_assign"))
 		self.assertNotIn("_assign", aging_notification()["condition"])
 
-	def test_unassigned_new_ticket_matches(self):
-		self.assertTrue(self.matches(ticket(name="TKT-AGING-1")))
-		self.assertTrue(self.matches(ticket(name="TKT-AGING-1", docstatus=1)))
+	def test_new_ticket_matches(self):
+		# Assigning a technician moves a New ticket to Assigned, so New means unassigned
+		self.assertTrue(self.matches(ticket()))
+		self.assertTrue(self.matches(ticket(docstatus=1)))
 
 	def test_assigned_moved_on_or_cancelled_ticket_does_not_match(self):
-		self.assertFalse(self.matches(ticket(name="TKT-AGING-1"), open_todo=True))
-		self.assertFalse(self.matches(ticket(name="TKT-AGING-1", custom_ticket_status="Assigned")))
-		self.assertFalse(self.matches(ticket(name="TKT-AGING-1", docstatus=2)))
+		self.assertFalse(self.matches(ticket(custom_ticket_status="Assigned")))
+		self.assertFalse(self.matches(ticket(custom_ticket_status="Accepted")))
+		self.assertFalse(self.matches(ticket(docstatus=2)))
