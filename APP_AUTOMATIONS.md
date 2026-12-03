@@ -13,6 +13,13 @@ Registered on `on_update` by
 
 - If the user has the `Spectrum PS User` role but not the `Raven User` role,
   add `Raven User` and show an alert. The handler does not remove roles.
+- If the user has `System Manager`, add any of `SYSTEM_MANAGER_COMPANION_ROLES`
+  (`config/logic_config.py`: Sales Manager, Sales Master Manager, Item Manager,
+  Accounts Manager, Stock Manager) they lack and that exist on the site, and
+  show an alert. ERPNext gives System Manager no rights on business doctypes
+  such as Item Price, Item or Sales Invoice cancel; only the first user made by
+  the setup wizard gets every role. Removing System Manager does not remove
+  these roles.
 - If the user has the `Technician` role and no `Technician` DocType record is
   linked to that user, create one with `user` set to the User document and
   `technician_name` set to the user's full name (or the user ID if no full name
@@ -332,6 +339,8 @@ Both `after_install` and `after_migrate` call `spectrum_ps.setup.run_setup`.
 This setup is intended to be repeatable:
 
 - Ensure the app's `Technician` and `Spectrum PS User` roles exist.
+- Give every existing System Manager (other than Administrator) the missing
+  `SYSTEM_MANAGER_COMPANION_ROLES`, as the User hook above does for new saves.
 - Before adding Technician custom permissions on Sales Order, Raven Channel,
   Raven User, Raven Workspace Member, and Customer, copy any standard role
   permissions not already overridden into `Custom DocPerm`. Frappe uses
