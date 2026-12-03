@@ -555,6 +555,36 @@ transaction commits, and a failure is only logged.
   a ticket channel, sent to that user only. Customer and realtor bots are
   skipped.
 
+## Ticket Chat Members (Admin App)
+
+`spectrum_ps/chat/members.py` backs the admin app's conversation details
+dialog. All three calls take the ticket's `channel_id` and throw unless it is
+the `custom_raven_channel` of a Sales Order.
+
+- `get_members` (GET, needs read on the Raven Channel): the channel's members
+  with a `role`: `Customer` or `Realtor` for a party's bot (name from the
+  Customer/Realtor, found by `custom_raven_bot` / `raven_bot`), otherwise
+  `Technician` (has a Technician record), `Administrator` (System Manager or
+  Administrator role) or `Staff`. Sorted by role, then name. `removable` is
+  true only for people (never bots) and only when the caller may manage
+  members.
+- `get_addable_users` (GET) and `add_members` (POST): enabled Raven Users that
+  are people (not bots), members of the channel's Raven Workspace, and not in
+  the channel yet. Adding inserts the Raven Channel Member rows without
+  Raven's channel-admin check and posts one "added" system message, like
+  Raven's own `add_channel_members`.
+- `remove_member` (POST): deletes the person's Raven Channel Member row.
+- Adding and removing need a role in `MANAGE_TICKET_CHAT_MEMBERS_ROLES`
+  (`logic_config.py`, System Manager and Sales Manager) and write on the Sales
+  Order. Technicians can write Sales Orders, which is why the role check
+  exists.
+- Customer and realtor bots can't be added or removed here. They are in the
+  chat because they are on the ticket, and WhatsApp relaying, the active
+  ticket and emails follow the Sales Order, not the channel. Change the
+  ticket's customer or realtors instead (`sync_sales_order_realtors`).
+- Assigning a technician still adds them through the ToDo hook, so a removed
+  technician who is assigned again rejoins the chat.
+
 ## Email Notifications
 
 The Notification fixtures (`fixtures/notification.json`) send the order emails.
