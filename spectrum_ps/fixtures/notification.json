@@ -186,7 +186,7 @@
     "notification_type": "Alert",
     "sender_email": "no-reply@phaidelta.com",
     "condition_type": "Python",
-    "condition": "doc.docstatus < 2 and doc.custom_ticket_status == \"New\" and doc.get(\"_assign\") in (None, \"\", \"[]\")",
+    "condition": "doc.docstatus < 2 and doc.custom_ticket_status == \"New\" and not frappe.db.exists(\"ToDo\", {\"reference_type\": \"Sales Order\", \"reference_name\": doc.name, \"status\": \"Open\"})",
     "filters": null,
     "set_property_after_alert": null,
     "property_value": null,
