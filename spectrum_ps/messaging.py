@@ -241,3 +241,26 @@ def get_sales_order_by_raven_channel(channel_id: str):
 		limit=1,
 	)
 	return orders[0] if orders else None
+
+
+def get_inactive_sales_order_by_raven_channel(channel_id: str):
+	"""A Raven Channel's Sales Order when that ticket is inactive (cancelled, or Closed/Cancelled status).
+
+	Returns a dict with `name`, `custom_ticket_status` and `docstatus`, or None when the channel has no
+	Sales Order or its ticket is active.
+	"""
+	if not channel_id:
+		return None
+
+	order = frappe.db.get_value(
+		"Sales Order",
+		{"custom_raven_channel": channel_id},
+		["name", "custom_ticket_status", "docstatus"],
+		as_dict=True,
+		order_by="creation desc",
+	)
+	if not order:
+		return None
+	if order.docstatus == 2 or order.custom_ticket_status in CUSTOMER_MESSAGE_EXCLUDED_TICKET_STATUSES:
+		return order
+	return None

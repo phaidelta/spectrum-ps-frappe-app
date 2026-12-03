@@ -581,6 +581,12 @@ def _get_realtor_rows(realtor) -> list[dict]:
 	return rows
 
 
+def _get_order_email(customer_details: dict) -> str | None:
+	"""The customer email given with an order, if it is a valid address."""
+	email = (customer_details.get("email_id") or customer_details.get("email") or "").strip()
+	return email if email and validate_email_address(email) else None
+
+
 @frappe.whitelist(methods=["POST"])
 def create_sales_order(
 	customer: str | None = None,
@@ -632,6 +638,11 @@ def create_sales_order(
 	transaction_date = transaction_date or nowdate()
 	delivery_date = delivery_date or add_days(transaction_date, 7)
 
+	# The email given with this order is the one emails about it go to (Notifications use
+	# `contact_email`), even when an existing customer's contact has another one. ERPNext only fills
+	# `contact_email` from the contact when it is empty.
+	order_email = _get_order_email(customer_details)
+
 	so = frappe.get_doc(
 		{
 			"doctype": "Sales Order",
@@ -646,6 +657,7 @@ def create_sales_order(
 			"delivery_date": delivery_date,
 			"items": order["items"],
 			"custom_other_linked_customers": realtors,
+			**({"contact_email": order_email} if order_email else {}),
 		}
 	).insert()
 

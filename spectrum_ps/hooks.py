@@ -187,6 +187,8 @@ doc_events = {
 			"spectrum_ps.handlers.on_sales_order_change",
 		],
 		"on_update_after_submit": [
+			# Ticket workflow states are all submitted, so status changes arrive here
+			"spectrum_ps.spectrum_ps.doc_events.sales_order.update_sales_order",
 			"spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors",
 			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_sales_order_update",
 			"spectrum_ps.handlers.on_sales_order_change",
@@ -211,7 +213,10 @@ doc_events = {
 		"on_submit": "spectrum_ps.spectrum_ps.doc_events.sales_invoice.on_sales_invoice_submit"
 	},
 	"Payment Entry": {
-		"on_submit": "spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_payment_entry_submit",
+		"on_submit": [
+			"spectrum_ps.spectrum_ps.doc_events.ticket_payment.on_payment_entry_submit",
+			"spectrum_ps.spectrum_ps.doc_events.payment_entry.on_payment_entry_submit",
+		],
 	},
 	"Raven Message": {
 		"before_insert": "spectrum_ps.spectrum_ps.doc_events.raven_message.validate_outbound_whatsapp",
@@ -340,6 +345,7 @@ fixtures = [
 					"Accepted",
 					"Assigned",
 					"Cancelled",
+					"Closed",
 					"Completed",
 					"In Progress",
 					"New",
@@ -361,6 +367,7 @@ fixtures = [
 					"Accept",
 					"Assign",
 					"Cancel",
+					"Close",
 					"Confirm",
 					"Payment",
 					"Put on Hold",
@@ -392,6 +399,8 @@ fixtures = [
 					"Sales invoice notification",
 					"Sales Order Completed",
 					"Sales Order Created",
+					"Sales Order Created - Realtor",
+					"Sales Order Completed - Realtor",
 				],
 			]
 		],

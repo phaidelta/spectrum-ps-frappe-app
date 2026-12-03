@@ -3,6 +3,7 @@ from frappe.custom.doctype.property_setter.property_setter import make_property_
 from frappe.utils import cint
 
 from spectrum_ps.permissions import setup_roles_and_permissions
+from spectrum_ps.spectrum_ps.doc_events.user import grant_companion_roles_to_system_managers
 
 RAVEN_WORKSPACE_NAME = "Customer communications"
 ITEM_GROUP_ROOT_NAME = "All Item Groups"
@@ -35,6 +36,7 @@ def run_setup():
 	setup_raven_workspace()
 	setup_item_group_root()
 	setup_sales_order_naming()
+	grant_companion_roles_to_system_managers()
 
 
 def setup_raven_workspace():
