@@ -123,7 +123,9 @@
       "Sales invoice notification",
       "Sales Order Aging",
       "Sales Order Completed",
-      "Sales Order Created"
+      "Sales Order Completed - Realtor",
+      "Sales Order Created",
+      "Sales Order Created - Realtor"
     ],
     "Skill": [
       "Appliances",
