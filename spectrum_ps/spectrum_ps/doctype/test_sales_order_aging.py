@@ -29,13 +29,16 @@ class TestSalesOrderAging(IntegrationTestCase):
 		self.assertEqual(notification["days_in_advance"], 3)
 		self.assertEqual(notification["condition_type"], "Python")
 
-	def test_never_assigned_new_ticket_matches(self):
-		# A ticket nobody was ever assigned to has _assign NULL, not "[]"
+	def test_condition_does_not_read_underscore_fields(self):
+		# Frappe's safe_eval rejects attributes starting with "_" (e.g. doc._assign / doc.get("_assign"))
+		self.assertNotIn("_assign", aging_notification()["condition"])
+
+	def test_new_ticket_matches(self):
+		# Assigning a technician moves a New ticket to Assigned, so New means unassigned
 		self.assertTrue(self.matches(ticket()))
-		self.assertTrue(self.matches(ticket(_assign="[]")))
 		self.assertTrue(self.matches(ticket(docstatus=1)))
 
 	def test_assigned_moved_on_or_cancelled_ticket_does_not_match(self):
-		self.assertFalse(self.matches(ticket(_assign='["tech@example.com"]')))
 		self.assertFalse(self.matches(ticket(custom_ticket_status="Assigned")))
+		self.assertFalse(self.matches(ticket(custom_ticket_status="Accepted")))
 		self.assertFalse(self.matches(ticket(docstatus=2)))

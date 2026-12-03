@@ -571,9 +571,10 @@ ticket is still unassigned. Frappe's daily scheduler job
 scheduler enabled, and it looks only at tickets created exactly 3 days earlier
 (one reminder per ticket, not a repeating one). Its Python condition matches
 tickets that are not cancelled (`docstatus < 2`), still have ticket status
-`New`, and have no assignee. A ticket that was never assigned has `_assign`
-NULL, while one whose assignment was removed has `"[]"`, so the condition
-accepts both.
+`New`. That status means unassigned: assigning a technician (ToDo insert) moves
+a `New` ticket to `Assigned`. The condition can't read `_assign` (Frappe's
+condition evaluator refuses fields that start with `_`) or query the database
+(Notification conditions only get `doc`, `nowdate` and `frappe.utils`).
 
 ## Related Behavior Outside Document Hooks
 
