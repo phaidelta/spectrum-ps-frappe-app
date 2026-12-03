@@ -12,6 +12,7 @@ from spectrum_ps.logger import get_logger
 from spectrum_ps.messaging import (
 	CUSTOMER_DOCTYPE,
 	REALTOR_DOCTYPE,
+	get_inactive_sales_order_by_raven_channel,
 	get_party_active_sales_order,
 	get_party_display_name,
 	get_party_role_label,
@@ -20,6 +21,7 @@ from spectrum_ps.messaging import (
 	get_sales_order_realtors,
 	set_active_sales_order,
 )
+from spectrum_ps.utils import post_ticket_system_message
 from spectrum_ps.whatsapp_media import MEDIA_LINK_TTL_SECONDS, get_public_media_url, is_image
 
 logger = get_logger()
@@ -137,6 +139,22 @@ def send_outbound_whatsapp_attachment(doc, method=None):
 	_forward_staff_message(doc)
 
 
+def _note_inactive_ticket_channel(doc):
+	"""Staff wrote in the channel of a Paid or cancelled ticket: say in the channel that it went nowhere."""
+	order = get_inactive_sales_order_by_raven_channel(doc.channel_id)
+	if not order:
+		return  # not a Sales Order channel
+
+	status = _("Cancelled") if order.docstatus == 2 else _(order.custom_ticket_status)
+	post_ticket_system_message(
+		order.name,
+		_(
+			"Ticket {0} is {1}, so this is an inactive channel. Messages here are not sent to WhatsApp."
+		).format(order.name, status),
+		event="inactive_channel",
+	)
+
+
 def _forward_staff_message(doc):
 	body = _clean(doc.get("text"))
 	file_url = doc.get("file") if _message_type(doc) != "Text" else None
@@ -145,7 +163,8 @@ def _forward_staff_message(doc):
 
 	sales_order, customer, realtors = _get_sales_order_and_recipients(doc)
 	if not sales_order:
-		return  # not a Sales Order channel, ignore
+		_note_inactive_ticket_channel(doc)
+		return  # not an active Sales Order channel, ignore
 
 	sender = frappe.get_doc("User", doc.owner)
 	sender_name = (sender.first_name or sender.full_name or sender.name).strip()

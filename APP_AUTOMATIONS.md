@@ -267,6 +267,11 @@ Order has no channel, and System Manager users are retained.
 - A message is rejected before insertion when the Customer already has a
   different active Sales Order, so the after-insert delivery does not override
   an existing different active order.
+- Tickets with ticket status `Cancelled` or `Paid`, and cancelled Sales Orders
+  (docstatus 2), are inactive chats (`CUSTOMER_MESSAGE_EXCLUDED_TICKET_STATUSES`).
+  A staff message in such a ticket's channel is kept in Raven but is not sent to
+  WhatsApp; instead a System message is posted in the channel saying the ticket
+  is Paid/Cancelled and the channel is inactive.
 
 `Sales Invoice.on_submit` calls
 `spectrum_ps.spectrum_ps.doc_events.sales_invoice.on_sales_invoice_submit`.
@@ -407,7 +412,8 @@ Address and Sales Order together.
 ## Related Behavior Outside Document Hooks
 
 - `spectrum_ps/messaging.py` selects active Sales Orders for Customer and
-  Realtor messages, excluding cancelled orders and ticket status `Cancelled`.
+  Realtor messages, excluding cancelled orders and ticket statuses `Cancelled`
+  and `Paid`, so a party's active ticket never falls back to a Paid one.
   If no valid active order remains, it clears the party's stale active-order
   link.
 - Ticket statuses used by assignment and technician cleanup are centralized in

@@ -3,6 +3,8 @@ TICKET_AUTO_CHANGE_TO_ASSIGNED_WHEN_TECHNICIAN_ASSIGNED_ONLY_IF_CURRENTLY = [
 	"Reopened",
 ]
 INACTIVE_TICKET_STATUSES = ["Cancelled", "Paid"]
-CUSTOMER_MESSAGE_EXCLUDED_TICKET_STATUSES = ["Cancelled"]
+# Tickets in these statuses are inactive chats: never anyone's active ticket, and staff messages in
+# their channel are not sent to WhatsApp
+CUSTOMER_MESSAGE_EXCLUDED_TICKET_STATUSES = ["Cancelled", "Paid"]
 TECHNICIAN_INACTIVE_TICKET_STATES = ["Cancelled", "Completed", "Paid"]
 KEEP_ACTIVE_TICKET_AS_ACTIVE_ON_NEW_TICKET = False
