@@ -177,6 +177,13 @@ through `on_update_after_submit`; submitting a draft runs `on_update`.
   the most recently assigned technician. Its de-duplication key includes the
   technician, so when a ticket is rejected and accepted by a different
   technician, that acceptance is announced too. Otherwise log and skip.
+- The welcome, technician-accepted and completion templates each have a realtor
+  version (`TEMPLATE_REALTOR_*` in `config/twilio_templates.py`), worded for the
+  realtor on the ticket, with `realtor_name` and the order's `customer_name`.
+  While a realtor template ID is empty, realtors get the customer template with
+  their own name as `customer_name`. The realtor welcome template's "Show more"
+  button (`btn_realtor_greet_show_more`) gets the same ticket-details reply as
+  the customer's (`btn_order_greet_show_more`).
 - The welcome, technician-accepted and completion notifications each post a
   System message in the ticket channel naming the notification and its
   recipients, e.g. `WhatsApp notification "Ticket completed" sent to Ann Lee

@@ -14,6 +14,9 @@ from spectrum_ps.chat.auto_members import (
 from spectrum_ps.config import (
 	TEMPLATE_ORDER_COMPLETE,
 	TEMPLATE_ORDER_GREETINGS,
+	TEMPLATE_REALTOR_ORDER_COMPLETE,
+	TEMPLATE_REALTOR_ORDER_GREETINGS,
+	TEMPLATE_REALTOR_TECHNICIAN_ASSIGNMENT_ACCEPTED,
 	TEMPLATE_TECHNICIAN_ASSIGNMENT_ACCEPTED,
 )
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
@@ -49,26 +52,49 @@ def _get_party_name(party_doctype: str, party_name: str) -> str:
 	)
 
 
+def _template_for_party(
+	party_doctype: str, party: str, template_id: str, realtor_template_id: str | None, customer_name: str
+) -> tuple[str, dict]:
+	"""Which template a party gets, and the name variables it needs.
+
+	The customer gets `template_id` with their own name as `customer_name`. A realtor gets
+	`realtor_template_id`, worded for a realtor, with `realtor_name` (theirs) and `customer_name` (the
+	order's customer). Until a realtor template is configured, a realtor gets the customer template with
+	their own name as `customer_name`, as before.
+	"""
+	recipient_name = _get_party_name(party_doctype, party)
+	if party_doctype == REALTOR_DOCTYPE and realtor_template_id:
+		return realtor_template_id, {"realtor_name": recipient_name, "customer_name": customer_name}
+	return template_id, {"customer_name": recipient_name}
+
+
 def _enqueue_template_to_parties(
 	doc,
 	template_id: str,
 	message_id: str,
 	content_variables: dict,
 	event_label: str | None = None,
+	realtor_template_id: str | None = None,
 ):
 	"""Queue a WhatsApp template to the Sales Order's customer and each linked realtor.
 
-	`customer_name` in the template variables is filled in per recipient. With `event_label`, a System
-	message in the ticket channel notes who is being sent that notification.
+	The name variables are filled in per recipient (see `_template_for_party`). With `event_label`, a
+	System message in the ticket channel notes who is being sent that notification.
 	"""
 	parties = get_sales_order_parties(doc)
+	customer_name = doc.get("customer_name") or (
+		_get_party_name("Customer", doc.customer) if doc.get("customer") else ""
+	)
 	for party_doctype, party in parties:
+		party_template_id, name_variables = _template_for_party(
+			party_doctype, party, template_id, realtor_template_id, customer_name
+		)
 		enqueue_outbound_sales_order_whatsapp_template(
 			doc.name,
 			party,
-			template_id=template_id,
+			template_id=party_template_id,
 			message_id=message_id,
-			content_variables={**content_variables, "customer_name": _get_party_name(party_doctype, party)},
+			content_variables={**content_variables, **name_variables},
 			party_doctype=party_doctype,
 		)
 
@@ -98,6 +124,7 @@ def handle_completed(doc):
 	_enqueue_template_to_parties(
 		doc,
 		template_id=TEMPLATE_ORDER_COMPLETE,
+		realtor_template_id=TEMPLATE_REALTOR_ORDER_COMPLETE,
 		message_id=f"{doc.name}-Sale-Order-Completion-Message",
 		content_variables={"order_id": doc.name},
 		event_label=_("Ticket completed"),
@@ -154,6 +181,7 @@ def handle_accepted(doc):
 	_enqueue_template_to_parties(
 		doc,
 		template_id=TEMPLATE_TECHNICIAN_ASSIGNMENT_ACCEPTED,
+		realtor_template_id=TEMPLATE_REALTOR_TECHNICIAN_ASSIGNMENT_ACCEPTED,
 		# Per technician, so a reassigned technician accepting is announced too
 		message_id=f"{doc.name}-Sale-Order-Assignment-Message-{technician}",
 		content_variables={
@@ -347,6 +375,7 @@ def handle_sales_order_create(doc, method=None):
 	_enqueue_template_to_parties(
 		doc,
 		template_id=TEMPLATE_ORDER_GREETINGS,
+		realtor_template_id=TEMPLATE_REALTOR_ORDER_GREETINGS,
 		message_id=f"{doc.name}-welcome-message",
 		content_variables={
 			"order_id": doc.name,

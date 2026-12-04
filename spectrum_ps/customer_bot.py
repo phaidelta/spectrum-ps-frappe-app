@@ -240,7 +240,8 @@ def handle_incoming_message(form_data, customer) -> str | None:
 	"""Answer button taps directly. `customer` is the sender: a Customer or a Realtor document."""
 	if (btn_action := form_data.get("ButtonPayload")) is not None:
 		match btn_action:
-			case "btn_order_greet_show_more":
+			# The customer greeting and the realtor greeting (`realtor_greetings`) both offer "Show more"
+			case "btn_order_greet_show_more" | "btn_realtor_greet_show_more":
 				# TODO: Handle this better. For now I'm just getting the most recent SO.
 				# What we can actually do is get which message is the reply,
 				# find it in the outbound list, and use the referenced doc of that.
