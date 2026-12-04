@@ -574,6 +574,28 @@ transaction commits, and a failure is only logged.
   a ticket channel, sent to that user only. Customer and realtor bots are
   skipped.
 
+## Chat Sender Roles
+
+`spectrum_ps/chat/sender_roles.py` decides the role staff are shown with in a
+ticket's chat. The admin app, the technician app and the chat members dialog
+all use it, so a person has the same label everywhere:
+
+- Technician (has a Technician record): `Name (Technician)`.
+- Administrator or System Manager role, or the Administrator user:
+  `Name (Administrator)`.
+- Both: `Name (Technician)` on tickets they are assigned to, otherwise
+  `Name (Administrator)`. Assigned means an open or closed (not cancelled)
+  ToDo on the Sales Order, so it follows assign and unassign at once.
+- Neither: Staff, shown with no role.
+- Customers and realtors write through their bot and are labelled
+  `Name (Customer)` / `Name (Realtor)` from the linked Customer or Realtor.
+
+`spectrum_ps.chat.sender_roles.get_sender_roles` (GET or POST, `channel_id`,
+`users` as a JSON list; needs read on the Raven Channel) returns
+`{user: "Technician" | "Administrator" | null}` for the chat apps. A channel
+that is not a ticket's has no assignments, so someone with both roles is
+Administrator there.
+
 ## Ticket Chat Members (Admin App)
 
 `spectrum_ps/chat/members.py` backs the admin app's conversation details
@@ -583,8 +605,8 @@ the `custom_raven_channel` of a Sales Order.
 - `get_members` (GET, needs read on the Raven Channel): the channel's members
   with a `role`: `Customer` or `Realtor` for a party's bot (name from the
   Customer/Realtor, found by `custom_raven_bot` / `raven_bot`), otherwise
-  `Technician` (has a Technician record), `Administrator` (System Manager or
-  Administrator role) or `Staff`. Sorted by role, then name. `removable` is
+  `Technician`, `Administrator` or `Staff` by the "Chat Sender Roles" rule
+  (someone with both roles is `Technician` only if assigned to the ticket). Sorted by role, then name. `removable` is
   true only for people (never bots) and only when the caller may manage
   members.
 - `get_addable_users` (GET) and `add_members` (POST): enabled Raven Users that

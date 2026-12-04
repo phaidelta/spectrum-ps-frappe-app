@@ -9,19 +9,18 @@ realtors (see `sync_sales_order_realtors`), which also keeps WhatsApp and the ac
 import frappe
 from frappe import _
 
+from spectrum_ps.chat.sender_roles import (
+	ROLE_ADMINISTRATOR,
+	ROLE_CUSTOMER,
+	ROLE_REALTOR,
+	ROLE_STAFF,
+	ROLE_TECHNICIAN,
+	staff_roles,
+)
 from spectrum_ps.config.logic_config import MANAGE_TICKET_CHAT_MEMBERS_ROLES
 from spectrum_ps.messaging import CUSTOMER_DOCTYPE, REALTOR_DOCTYPE
 
 SALES_ORDER = "Sales Order"
-
-ROLE_CUSTOMER = "Customer"
-ROLE_REALTOR = "Realtor"
-ROLE_TECHNICIAN = "Technician"
-ROLE_ADMINISTRATOR = "Administrator"
-ROLE_STAFF = "Staff"
-
-# Users with any of these roles are labelled Administrator
-_ADMINISTRATOR_ROLES = ("System Manager", "Administrator")
 
 
 def _ticket_for_channel(channel_id: str) -> str:
@@ -76,36 +75,17 @@ def _bot_parties(bot_ids: list[str]) -> dict[str, tuple[str, str, str]]:
 	return parties
 
 
-def _user_roles(user_ids: list[str]) -> dict[str, str]:
-	"""User id -> Technician / Administrator / Staff."""
-	if not user_ids:
-		return {}
-	technicians = set(frappe.get_all("Technician", filters={"user": ["in", user_ids]}, pluck="user"))
-	administrators = set(
-		frappe.get_all(
-			"Has Role",
-			filters={"parenttype": "User", "parent": ["in", user_ids], "role": ["in", _ADMINISTRATOR_ROLES]},
-			pluck="parent",
-		)
-	)
-	administrators.add("Administrator")
-
-	def role(user_id: str) -> str:
-		if user_id in technicians:
-			return ROLE_TECHNICIAN
-		if user_id in administrators:
-			return ROLE_ADMINISTRATOR
-		return ROLE_STAFF
-
-	return {user_id: role(user_id) for user_id in user_ids}
+def _user_roles(user_ids: list[str], ticket: str | None = None) -> dict[str, str]:
+	"""User id -> Technician / Administrator / Staff in this ticket's chat (see `chat.sender_roles`)."""
+	return staff_roles(user_ids, ticket)
 
 
-def _describe_raven_users(raven_users: list) -> list[dict]:
+def _describe_raven_users(raven_users: list, ticket: str | None = None) -> list[dict]:
 	"""Name, role label and image for Raven Users (rows with name, type, full_name, user_image)."""
 	bots = [user.name for user in raven_users if user.type == "Bot"]
 	people = [user.name for user in raven_users if user.type != "Bot"]
 	parties = _bot_parties(bots)
-	roles = _user_roles(people)
+	roles = _user_roles(people, ticket)
 
 	described = []
 	for user in raven_users:
@@ -166,7 +146,7 @@ def get_members(channel_id: str) -> dict:
 	member_rows = {member.user_id: member for member in members}
 	can_manage = can_manage_members()
 
-	described = _describe_raven_users(_raven_users(list(member_rows)))
+	described = _describe_raven_users(_raven_users(list(member_rows)), ticket)
 	for entry in described:
 		entry["is_admin"] = bool(member_rows[entry["user_id"]].is_admin)
 		entry["removable"] = can_manage and entry["type"] != "Bot"
@@ -188,11 +168,11 @@ def _workspace_members(channel_id: str) -> set[str]:
 @frappe.whitelist(methods=["GET"])
 def get_addable_users(channel_id: str) -> list[dict]:
 	"""Raven Users (people, not bots) in the channel's workspace who are not in the chat yet."""
-	_check_can_manage(channel_id)
+	ticket = _check_can_manage(channel_id)
 	current = set(frappe.get_all("Raven Channel Member", filters={"channel_id": channel_id}, pluck="user_id"))
 	candidates = sorted(_workspace_members(channel_id) - current)
 	users = [user for user in _raven_users(candidates) if user.type != "Bot" and user.enabled]
-	return sorted(_describe_raven_users(users), key=_sort_key)
+	return sorted(_describe_raven_users(users, ticket), key=_sort_key)
 
 
 @frappe.whitelist(methods=["POST"])
