@@ -41,6 +41,7 @@ from spectrum_ps.messaging import (
 	set_active_sales_order,
 )
 from spectrum_ps.spectrum_ps.doc_events.customer import create_customer_bot
+from spectrum_ps.spectrum_ps.doc_events.todo import is_system_manager
 from spectrum_ps.utils import enqueue_outbound_sales_order_whatsapp_template, post_ticket_system_message
 
 
@@ -430,6 +431,11 @@ def remove_technicians_on_complete(doc, method=None):
 		is_technician = frappe.db.exists("Technician", {"user": user_id})
 
 		if not is_technician:
+			continue
+
+		# A System Manager who assigned themselves as technician keeps the chat,
+		# same as when their ToDo is cancelled (todo.remove_assigned_user).
+		if is_system_manager(user_id):
 			continue
 
 		if not frappe.db.exists("Raven User", user_id):

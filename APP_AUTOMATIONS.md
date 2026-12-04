@@ -194,8 +194,10 @@ through `on_update_after_submit`; submitting a draft runs `on_update`.
 - On transition into `Cancelled`, `Completed`, `Paid` or `Closed`, attempt to remove
   assigned technicians from the Sales Order's Raven Channel. Only active ToDo
   assignments for users with both a Technician record and Raven User record
-  are eligible. Missing channels/members are skipped; individual removal errors
-  are logged.
+  are eligible, except users with the `System Manager` role, who keep the chat
+  even when they assigned themselves as technician (same rule as ToDo
+  cancellation). Missing channels/members are skipped; individual removal
+  errors are logged.
 
 `Sales Order.on_update` and `Sales Order.on_update_after_submit` also call
 `spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors`.

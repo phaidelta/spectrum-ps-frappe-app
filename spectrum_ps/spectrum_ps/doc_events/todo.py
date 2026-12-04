@@ -84,20 +84,23 @@ def add_assigned_user(doc, method=None):
 			)
 
 
+def is_system_manager(user: str) -> bool:
+	"""System Managers stay in ticket chats when unassigned, even if they also work as technicians."""
+	return bool(
+		frappe.db.exists(
+			"Has Role",
+			{"parent": user, "role": "System Manager", "parenttype": "User"},
+		)
+	)
+
+
 def remove_assigned_user(doc, method=None):
 	if doc.reference_type != "Sales Order" or not doc.allocated_to:
 		return
 
 	assigned_to = doc.allocated_to
 
-	if frappe.db.exists(
-		"Has Role",
-		{
-			"parent": assigned_to,
-			"role": "System Manager",
-			"parenttype": "User",
-		},
-	):
+	if is_system_manager(assigned_to):
 		frappe.log(f"Keeping System Manager `{assigned_to}` in Sales Order Raven Channel")
 		return
 
