@@ -14,6 +14,7 @@ from frappe.utils import flt
 
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.context_managers import as_user
+from spectrum_ps.logger import log_error
 from spectrum_ps.utils import post_ticket_system_message
 
 TICKET_STATUS_FIELD = "custom_ticket_status"
@@ -139,7 +140,7 @@ def move_ticket_to_paid_if_ready(sales_order: str) -> bool:
 		with as_user(SYSTEM_MANAGER_USER):
 			apply_workflow(frappe.get_doc("Sales Order", sales_order), PAYMENT_WORKFLOW_ACTION)
 	except Exception:
-		frappe.log_error(
+		log_error(
 			title="Could not move ticket to Paid",
 			message=f"Sales Order: {sales_order}\n{frappe.get_traceback()}",
 		)

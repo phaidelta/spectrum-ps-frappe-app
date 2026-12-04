@@ -8,6 +8,7 @@ customer bots. It is safe to run again.
 
 import frappe
 
+from spectrum_ps.logger import log_error
 from spectrum_ps.raven_bots import clear_raven_user_list_cache
 from spectrum_ps.spectrum_ps.doc_events.customer import sync_customer_raven_user
 from spectrum_ps.spectrum_ps.doctype.realtor.realtor import sync_realtor_raven_user
@@ -18,7 +19,7 @@ def execute():
 		try:
 			frappe.get_doc("Realtor", name).ensure_raven_bot()
 		except Exception:
-			frappe.log_error(
+			log_error(
 				title="Resync realtor bot name failed", message=f"Realtor: {name}\n{frappe.get_traceback()}"
 			)
 
@@ -30,7 +31,7 @@ def execute():
 		try:
 			sync_customer_raven_user(frappe._dict(name=bot))
 		except Exception:
-			frappe.log_error(
+			log_error(
 				title="Resync customer bot name failed", message=f"Raven Bot: {bot}\n{frappe.get_traceback()}"
 			)
 

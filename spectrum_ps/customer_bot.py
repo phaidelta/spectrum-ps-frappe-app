@@ -7,6 +7,7 @@ from spectrum_ps.config.free_form_messages import (
 	TICKET_DETAILS_NOTES_LINE,
 	TICKET_DETAILS_TECHNICIAN_LINE,
 )
+from spectrum_ps.logger import log_error
 from spectrum_ps.utils import get_cached_doc_or_none
 from spectrum_ps.whatsapp_context import location_raven_html, quoted_raven_html
 from spectrum_ps.whatsapp_media import attach_file_to_message, is_image, save_inbound_media
@@ -138,7 +139,7 @@ def post_whatsapp_message_to_channel(
 			)
 		except Exception:
 			failed += 1
-			frappe.log_error(
+			log_error(
 				title="WhatsApp → Raven: attachment download failed",
 				message=f"Message: {message_sid}\nMedia: {media_url}\n{frappe.get_traceback()}",
 			)

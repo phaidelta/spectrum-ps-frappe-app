@@ -3,6 +3,7 @@ from frappe import _
 
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.context_managers import as_user
+from spectrum_ps.logger import log_error
 from spectrum_ps.raven_bots import clear_raven_user_list_cache, delete_party_bot, insert_party_bot
 
 
@@ -122,7 +123,7 @@ def send_active_sales_order_changed_messages(customer, previous_sales_order, new
 		previous_channel = previous_order_doc.get("custom_raven_channel")
 		new_channel = new_order_doc.get("custom_raven_channel")
 		if not previous_channel or not new_channel:
-			frappe.log_error(
+			log_error(
 				title="Active Sales Order channel change: missing Raven channel",
 				message=(
 					f"Customer: {customer}\n"

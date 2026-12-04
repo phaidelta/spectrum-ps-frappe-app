@@ -4,6 +4,8 @@ from urllib.parse import urlencode
 import frappe
 from frappe.utils import get_url
 
+from spectrum_ps.logger import log_error
+
 
 def get_doc_or_none(*args, **kwargs):
 	try:
@@ -109,7 +111,7 @@ def post_ticket_system_message(sales_order_name: str, text: str, event: str | No
 			}
 		).insert(ignore_permissions=True)
 	except Exception:
-		frappe.log_error(
+		log_error(
 			title="Ticket system message failed",
 			message=f"Sales Order: {sales_order_name}\nText: {text}\n{frappe.get_traceback()}",
 		)
