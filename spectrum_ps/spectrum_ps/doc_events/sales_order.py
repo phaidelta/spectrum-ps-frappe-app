@@ -43,6 +43,7 @@ from spectrum_ps.messaging import (
 )
 from spectrum_ps.spectrum_ps.doc_events.customer import create_customer_bot
 from spectrum_ps.spectrum_ps.doc_events.todo import is_system_manager
+from spectrum_ps.technicians import is_technician
 from spectrum_ps.utils import enqueue_outbound_sales_order_whatsapp_template, post_ticket_system_message
 
 
@@ -422,16 +423,14 @@ def remove_technicians_on_complete(doc, method=None):
 		fields=["allocated_to"],
 	)
 
-	# Only remove users explicitly registered as technicians.
+	# Only remove technicians (users with the Technician role).
 	for assignment in assignments:
 		user_id = assignment.get("allocated_to")
 
 		if not user_id:
 			continue
 
-		is_technician = frappe.db.exists("Technician", {"user": user_id})
-
-		if not is_technician:
+		if not is_technician(user_id):
 			continue
 
 		# A System Manager who assigned themselves as technician keeps the chat,

@@ -2,7 +2,7 @@
 
 One rule for the admin app, the technician app, the chat members dialog and WhatsApp:
 
-- Technician (has a Technician record): Technician.
+- Technician (has the Technician role; a Technician record alone does not count): Technician.
 - Administrator or System Manager role (or the Administrator user): Administrator.
 - Both: Technician on tickets they are assigned to (an open, not cancelled, ToDo on the Sales Order),
   Administrator everywhere else.
@@ -13,6 +13,8 @@ Customers and realtors write through their Raven bot and are labelled `Customer`
 """
 
 import frappe
+
+from spectrum_ps.technicians import technician_user_ids
 
 SALES_ORDER = "Sales Order"
 
@@ -56,7 +58,7 @@ def staff_roles(user_ids: list[str], ticket: str | None = None) -> dict[str, str
 	user_ids = [user_id for user_id in dict.fromkeys(user_ids) if user_id]
 	if not user_ids:
 		return {}
-	technicians = set(frappe.get_all("Technician", filters={"user": ["in", user_ids]}, pluck="user"))
+	technicians = technician_user_ids(user_ids)
 	administrators = set(
 		frappe.get_all(
 			"Has Role",

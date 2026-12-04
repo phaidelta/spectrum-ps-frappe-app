@@ -14,16 +14,21 @@ ADMIN = "admin@x.com"
 STAFF = "staff@x.com"
 
 
-def fake_get_all(technicians, administrators, assignees):
-	"""frappe.get_all for Technician, Has Role and ToDo, recording the ToDo queries."""
+def fake_get_all(technicians, administrators, assignees, records=None):
+	"""frappe.get_all for Has Role, Technician and ToDo, recording the ToDo queries.
+
+	`technicians` have the Technician role; `records` have a Technician record (all technicians by default).
+	"""
 	calls = []
+	records = technicians if records is None else records
 
 	def get_all(doctype, filters=None, pluck=None, **kwargs):
 		calls.append(doctype)
-		if doctype == "Technician":
-			return [user for user in technicians if user in filters["user"][1]]
 		if doctype == "Has Role":
-			return [user for user in administrators if user in filters["parent"][1]]
+			holders = technicians if filters["role"] == "Technician" else administrators
+			return [user for user in holders if user in filters["parent"][1]]
+		if doctype == "Technician":
+			return [user for user in records if user in filters["user"][1]]
 		if doctype == "ToDo":
 			return list(assignees)
 		raise AssertionError(doctype)
@@ -61,6 +66,14 @@ class TestChatSenderRoles(IntegrationTestCase):
 		roles, calls = self.roles([BOTH], None)
 		self.assertEqual(roles[BOTH], sender_roles.ROLE_ADMINISTRATOR)
 		self.assertNotIn("ToDo", calls)
+
+	def test_technician_record_without_the_role_is_not_a_technician(self):
+		# FORMER had the Technician role taken away; their Technician record stays for its details
+		former = "former@x.com"
+		get_all, _ = fake_get_all([TECH], [], (), records=[TECH, former])
+		with patch.object(sender_roles.frappe, "get_all", side_effect=get_all):
+			roles = sender_roles.staff_roles([TECH, former], "SO-1")
+		self.assertEqual(roles, {TECH: sender_roles.ROLE_TECHNICIAN, former: sender_roles.ROLE_STAFF})
 
 	def test_cancelled_assignments_do_not_count(self):
 		with patch.object(sender_roles.frappe, "get_all", return_value=[]) as get_all:

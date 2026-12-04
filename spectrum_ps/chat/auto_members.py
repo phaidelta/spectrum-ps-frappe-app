@@ -4,8 +4,8 @@
 
 - every user in the `users_to_add_to_chat_channels` table ("manual"), and
 - when `add_all_administrators` is on, every user with the Administrator or System Manager role
-  ("role"), except technicians: a user with the Technician role or a Technician record is left out
-  of the role rule, so they only see tickets assigned to them. Listing a technician in the table
+  ("role"), except technicians: a user with the Technician role is left out of the role rule (a
+  Technician record without the role does not count), so they only see tickets assigned to them. Listing a technician in the table
   still adds them.
 
 Disabled users and users without a Raven User are never added. The Sales Order hook and the admin
@@ -15,10 +15,11 @@ adds.
 
 import frappe
 
+from spectrum_ps.technicians import technician_user_ids
+
 SETTINGS_DOCTYPE = "Spectrum PS Ticket Settings"
 
 AUTO_ADD_ROLES = ("Administrator", "System Manager")
-TECHNICIAN_ROLE = "Technician"
 
 REASON_MANUAL = "manual"
 REASON_ROLE = "role"
@@ -43,16 +44,8 @@ def _users_with_roles(roles) -> dict[str, list[str]]:
 
 
 def _technician_user_ids(user_ids: list[str]) -> set[str]:
-	"""Users with the Technician role or a Technician record."""
-	if not user_ids:
-		return set()
-	with_role = frappe.get_all(
-		"Has Role",
-		filters={"parenttype": "User", "parent": ["in", user_ids], "role": TECHNICIAN_ROLE},
-		pluck="parent",
-	)
-	with_record = frappe.get_all("Technician", filters={"user": ["in", user_ids]}, pluck="user")
-	return set(with_role) | set(with_record)
+	"""Users with the Technician role (see `spectrum_ps.technicians`)."""
+	return technician_user_ids(user_ids)
 
 
 def _user_details(user_ids: list[str]) -> dict[str, frappe._dict]:
