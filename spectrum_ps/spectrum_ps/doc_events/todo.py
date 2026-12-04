@@ -7,6 +7,7 @@ from spectrum_ps.config import (
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.config.logic_config import TECHNICIAN_INACTIVE_TICKET_STATES
 from spectrum_ps.context_managers import as_user
+from spectrum_ps.logger import log_error
 
 
 def add_assigned_user(doc, method=None):
@@ -144,7 +145,7 @@ def remove_assigned_user(doc, method=None):
 	except Exception:
 		# Leaving the chat is a side effect of unassigning; never let it fail the ToDo save.
 		frappe.clear_last_message()
-		frappe.log_error(
+		log_error(
 			title=f"Failed removing {assigned_to} from channel {channel_id}",
 			message=frappe.get_traceback(),
 			reference_doctype="ToDo",

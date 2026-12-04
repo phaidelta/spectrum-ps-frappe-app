@@ -14,6 +14,8 @@ import re
 import frappe
 from frappe.utils import strip_html_tags
 
+from spectrum_ps.logger import log_error
+
 ERROR_LABEL = "Error:"
 MAX_ERROR_LENGTH = 300
 
@@ -75,7 +77,7 @@ def add_error_to_failed_email_alert(email_queue: str, traceback_text: str | None
 		if updates:
 			frappe.db.set_value("Notification Log", alert.name, updates, update_modified=False)
 	except Exception:
-		frappe.log_error(
+		log_error(
 			title="Could not add error to failed email alert",
 			reference_doctype="Email Queue",
 			reference_name=email_queue,

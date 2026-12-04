@@ -23,6 +23,7 @@ from spectrum_ps.customer_bot import (
 	handle_incoming_message,
 	post_whatsapp_message_to_channel,
 )
+from spectrum_ps.logger import log_error
 from spectrum_ps.spectrum_ps.doc_events.raven_message import relay_whatsapp_message_to_parties
 from spectrum_ps.spectrum_ps.doc_events.sales_order import add_party_bot_to_channel
 from spectrum_ps.utils import normalize_phone
@@ -216,7 +217,7 @@ def _notify_admin(doc, email_group: str):
 			delayed=True,
 		)
 	except Exception:
-		frappe.log_error(frappe.get_traceback(), "Contact Us: admin email failed")
+		log_error(title="Contact Us: admin email failed", message=frappe.get_traceback())
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
@@ -323,10 +324,10 @@ def send_customer_email_login_link(email: str):
 		frappe.clear_messages()
 	except frappe.OutgoingEmailError:
 		frappe.clear_messages()
-		frappe.log_error(title="Login link email could not be sent", message=frappe.get_traceback())
+		log_error(title="Login link email could not be sent", message=frappe.get_traceback())
 	except Exception:
 		frappe.clear_messages()
-		frappe.log_error(
+		log_error(
 			title="Login link generation failed unexpectedly",
 			message=frappe.get_traceback(),
 		)
@@ -742,7 +743,7 @@ def whatsapp_webhook(*args, **kwargs):
 			try:
 				relay_whatsapp_message_to_parties(so_name, customer, posted)
 			except Exception:
-				frappe.log_error(
+				log_error(
 					title="WhatsApp relay to other parties failed",
 					message=f"Sales Order: {so_name}\nSender: {customer.name}\n{frappe.get_traceback()}",
 				)

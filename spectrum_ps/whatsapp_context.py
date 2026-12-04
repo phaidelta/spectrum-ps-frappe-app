@@ -14,6 +14,8 @@ from urllib.parse import quote
 import frappe
 from frappe import _
 
+from spectrum_ps.logger import log_error
+
 from .messaging import PARTY_DOCTYPES, get_party_role_label, party_field
 
 INBOUND_QUEUE = "Customer Message Inbound Queue"
@@ -125,7 +127,7 @@ def get_original_message_body(message_sid: str | None) -> str | None:
 	try:
 		return (fetch_whatsapp_message_body(message_sid) or "").strip() or None
 	except Exception:
-		frappe.log_error(
+		log_error(
 			title="WhatsApp reply: original message could not be fetched",
 			message=f"Message: {message_sid}\n{frappe.get_traceback()}",
 		)

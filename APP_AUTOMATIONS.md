@@ -6,6 +6,12 @@ most important effects those handlers have on linked records and integrations.
 When behavior changes, update this document alongside the implementation and
 tests. The hook registry and handler code remain authoritative.
 
+Wherever this document says an error is logged or written to the Error Log, the
+app uses `spectrum_ps.logger.log_error`. It creates the Error Log (visible in the
+desk and admin UI) and also writes the same title, reference, Error Log name and
+traceback to `spectrum_ps.log` (bench `logs/` and the site's `logs/` folder). If
+the Error Log can't be saved, the original error still goes to the file.
+
 ## User
 
 Registered on `on_update` by
