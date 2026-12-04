@@ -4,6 +4,7 @@ import re
 import frappe
 from frappe import _
 
+from spectrum_ps.chat.sender_roles import staff_role, with_role
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.config.twilio_templates import TEMPLATE_REACH_OUT_MESSAGE
 from spectrum_ps.context_managers import as_user
@@ -187,7 +188,10 @@ def _forward_staff_message(doc):
 		return  # not an active Sales Order channel, ignore
 
 	sender = frappe.get_doc("User", doc.owner)
-	sender_name = (sender.first_name or sender.full_name or sender.name).strip()
+	# `Name (Technician)` / `Name (Administrator)`, the same role the chat apps show for this ticket
+	sender_name = with_role(
+		sender.first_name or sender.full_name or sender.name, staff_role(sender.name, sales_order.name)
+	)
 	# A reply in Raven quotes the message it answers, since WhatsApp can't show it as a reply
 	quote = whatsapp_quote_for_raven_message(doc.get("linked_message")) if doc.get("is_reply") else None
 	body_ = format_whatsapp_body(sender_name, body, quote)
