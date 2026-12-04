@@ -28,6 +28,7 @@ from spectrum_ps.config.logic_config import (
 	TICKET_STATUS_CLOSED,
 )
 from spectrum_ps.context_managers import as_user
+from spectrum_ps.logger import log_error
 from spectrum_ps.messaging import (
 	PARTY_DOCTYPES,
 	REALTOR_DOCTYPE,
@@ -41,6 +42,7 @@ from spectrum_ps.messaging import (
 	set_active_sales_order,
 )
 from spectrum_ps.spectrum_ps.doc_events.customer import create_customer_bot
+from spectrum_ps.spectrum_ps.doc_events.todo import is_system_manager
 from spectrum_ps.utils import enqueue_outbound_sales_order_whatsapp_template, post_ticket_system_message
 
 
@@ -432,6 +434,11 @@ def remove_technicians_on_complete(doc, method=None):
 		if not is_technician:
 			continue
 
+		# A System Manager who assigned themselves as technician keeps the chat,
+		# same as when their ToDo is cancelled (todo.remove_assigned_user).
+		if is_system_manager(user_id):
+			continue
+
 		if not frappe.db.exists("Raven User", user_id):
 			continue
 
@@ -457,9 +464,11 @@ def remove_technicians_on_complete(doc, method=None):
 			)
 
 		except Exception:
-			frappe.log_error(
-				frappe.get_traceback(),
-				f"Failed removing technician {user_id} from channel {channel_id}",
+			log_error(
+				title=f"Failed removing technician {user_id} from channel {channel_id}",
+				message=frappe.get_traceback(),
+				reference_doctype="Sales Order",
+				reference_name=doc.name,
 			)
 
 
@@ -508,7 +517,7 @@ def release_active_ticket(doc, method=None):
 				# This ticket is already inactive in the database, so it is skipped and replaced
 				get_active_sales_order_for_party(frappe.get_doc(party_doctype, name))
 			except Exception:
-				frappe.log_error(
+				log_error(
 					title="Could not move active ticket",
 					message=f"{party_doctype} {name}, ticket {doc.name}\n{frappe.get_traceback()}",
 				)

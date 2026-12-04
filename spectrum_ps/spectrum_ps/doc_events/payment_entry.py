@@ -3,6 +3,7 @@ from frappe import _
 from frappe.utils import fmt_money
 
 from spectrum_ps.config import TEMPLATE_PAYMENT_RECEIVED
+from spectrum_ps.logger import log_error
 from spectrum_ps.utils import (
 	enqueue_outbound_sales_order_whatsapp_template,
 	get_document_pdf_link,
@@ -18,7 +19,7 @@ def on_payment_entry_submit(doc, method=None):
 	try:
 		_send_payment_message(doc)
 	except Exception:
-		frappe.log_error(
+		log_error(
 			title="WhatsApp payment message failed to queue",
 			message=f"Payment Entry: {doc.name}\n{frappe.get_traceback()}",
 		)
@@ -52,7 +53,7 @@ def _send_payment_message(doc):
 		return
 
 	if not TEMPLATE_PAYMENT_RECEIVED:
-		frappe.log_error(
+		log_error(
 			title="WhatsApp payment message: template not configured",
 			message=f"Set TEMPLATE_PAYMENT_RECEIVED in spectrum_ps/config/twilio_templates.py\n"
 			f"Payment Entry: {doc.name}",

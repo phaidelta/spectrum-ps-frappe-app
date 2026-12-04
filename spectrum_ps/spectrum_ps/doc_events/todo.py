@@ -7,6 +7,7 @@ from spectrum_ps.config import (
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.config.logic_config import TECHNICIAN_INACTIVE_TICKET_STATES
 from spectrum_ps.context_managers import as_user
+from spectrum_ps.logger import log_error
 
 
 def add_assigned_user(doc, method=None):
@@ -84,20 +85,23 @@ def add_assigned_user(doc, method=None):
 			)
 
 
+def is_system_manager(user: str) -> bool:
+	"""System Managers stay in ticket chats when unassigned, even if they also work as technicians."""
+	return bool(
+		frappe.db.exists(
+			"Has Role",
+			{"parent": user, "role": "System Manager", "parenttype": "User"},
+		)
+	)
+
+
 def remove_assigned_user(doc, method=None):
 	if doc.reference_type != "Sales Order" or not doc.allocated_to:
 		return
 
 	assigned_to = doc.allocated_to
 
-	if frappe.db.exists(
-		"Has Role",
-		{
-			"parent": assigned_to,
-			"role": "System Manager",
-			"parenttype": "User",
-		},
-	):
+	if is_system_manager(assigned_to):
 		frappe.log(f"Keeping System Manager `{assigned_to}` in Sales Order Raven Channel")
 		return
 
@@ -119,14 +123,34 @@ def remove_assigned_user(doc, method=None):
 		frappe.log(f"Sales Order `{sales_order.name}` has no Raven Channel linked; nothing to remove")
 		return
 
-	with as_user(SYSTEM_MANAGER_USER):
-		# nosemgrep: frappe-semgrep-rules.rules.security.frappe-codeinjection-eval
-		frappe.call(
-			"raven.api.raven_channel_member.remove_channel_member",
-			user_id=assigned_to,
-			channel_id=sales_order.custom_raven_channel,
+	channel_id = sales_order.custom_raven_channel
+
+	# The assignee may already be out of the chat: technicians are removed when the
+	# ticket reaches Completed/Paid/Closed/Cancelled while their ToDo stays open, and
+	# staff can remove people from the chat's member dialog. Raven throws for a
+	# non-member, which would block unassigning (and the status change around it).
+	if not frappe.db.exists("Raven Channel Member", {"channel_id": channel_id, "user_id": assigned_to}):
+		frappe.log(f"Raven User `{user.name}` is not in Channel `{channel_id}`; nothing to remove")
+		return
+
+	try:
+		with as_user(SYSTEM_MANAGER_USER):
+			# nosemgrep: frappe-semgrep-rules.rules.security.frappe-codeinjection-eval
+			frappe.call(
+				"raven.api.raven_channel_member.remove_channel_member",
+				user_id=assigned_to,
+				channel_id=channel_id,
+			)
+		frappe.log(f"Removed Raven User `{user.name}` from Channel `{channel_id}`")
+	except Exception:
+		# Leaving the chat is a side effect of unassigning; never let it fail the ToDo save.
+		frappe.clear_last_message()
+		log_error(
+			title=f"Failed removing {assigned_to} from channel {channel_id}",
+			message=frappe.get_traceback(),
+			reference_doctype="ToDo",
+			reference_name=doc.name,
 		)
-		frappe.log(f"Removed Raven User `{user.name}` from Channel `{sales_order.custom_raven_channel}`")
 
 
 def remove_assigned_user_on_cancel(doc, method=None):

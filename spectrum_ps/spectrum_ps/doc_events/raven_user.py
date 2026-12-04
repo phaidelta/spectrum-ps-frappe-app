@@ -1,5 +1,6 @@
 import frappe
 
+from spectrum_ps.logger import log_error
 from spectrum_ps.setup import RAVEN_WORKSPACE_NAME  # "Customer communications"
 
 
@@ -34,7 +35,7 @@ def add_to_workspace(doc, method=None):
 		).insert(ignore_permissions=True)
 		frappe.log(f"Added Raven User `{doc.name}` to workspace `{RAVEN_WORKSPACE_NAME}`")
 	except Exception:
-		frappe.log_error(
+		log_error(
 			title="Raven workspace: could not add Raven User",
 			message=f"Raven User: {doc.name}\n{frappe.get_traceback()}",
 		)
@@ -53,7 +54,7 @@ def remove_from_workspace(doc, method=None):
 			frappe.delete_doc("Raven Workspace Member", member, ignore_permissions=True)
 			frappe.log(f"Removed Raven User `{doc.name}` from workspace `{RAVEN_WORKSPACE_NAME}`")
 	except Exception:
-		frappe.log_error(
+		log_error(
 			title="Raven workspace: could not remove Raven User",
 			message=f"Raven User: {doc.name}\n{frappe.get_traceback()}",
 		)

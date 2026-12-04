@@ -6,6 +6,12 @@ most important effects those handlers have on linked records and integrations.
 When behavior changes, update this document alongside the implementation and
 tests. The hook registry and handler code remain authoritative.
 
+Wherever this document says an error is logged or written to the Error Log, the
+app uses `spectrum_ps.logger.log_error`. It creates the Error Log (visible in the
+desk and admin UI) and also writes the same title, reference, Error Log name and
+traceback to `spectrum_ps.log` (bench `logs/` and the site's `logs/` folder). If
+the Error Log can't be saved, the original error still goes to the file.
+
 ## User
 
 Registered on `on_update` by
@@ -194,8 +200,10 @@ through `on_update_after_submit`; submitting a draft runs `on_update`.
 - On transition into `Cancelled`, `Completed`, `Paid` or `Closed`, attempt to remove
   assigned technicians from the Sales Order's Raven Channel. Only active ToDo
   assignments for users with both a Technician record and Raven User record
-  are eligible. Missing channels/members are skipped; individual removal errors
-  are logged.
+  are eligible, except users with the `System Manager` role, who keep the chat
+  even when they assigned themselves as technician (same rule as ToDo
+  cancellation). Missing channels/members are skipped; individual removal
+  errors are logged.
 
 `Sales Order.on_update` and `Sales Order.on_update_after_submit` also call
 `spectrum_ps.spectrum_ps.doc_events.sales_order.sync_sales_order_realtors`.
@@ -279,8 +287,13 @@ assignee from the linked Sales Order Raven Channel. Users with the
 
 `ToDo.on_trash` calls `remove_assigned_user_on_trash`. If the ToDo is not
 already `Cancelled`, remove its assignee from the linked channel before
-deletion. Removal is skipped if the assignee is not a Raven User or the Sales
-Order has no channel, and System Manager users are retained.
+deletion. Removal is skipped if the assignee is not a Raven User, the Sales
+Order has no channel, or the assignee is no longer a member of the channel
+(technicians are already removed on `Completed`/`Paid`/`Closed`/`Cancelled`
+while their ToDo stays open, and staff can remove people from the chat member
+dialog). System Manager users are retained. If Raven still fails to remove the
+member, the error is written to the Error Log and the ToDo save (and any ticket
+status change or unassignment around it) goes ahead.
 
 ## Raven Messages and WhatsApp
 

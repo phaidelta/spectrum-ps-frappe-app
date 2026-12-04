@@ -2,6 +2,7 @@ import frappe
 from frappe import _
 
 from spectrum_ps.config import TEMPLATE_SALES_INVOICE
+from spectrum_ps.logger import log_error
 from spectrum_ps.utils import (
 	enqueue_outbound_sales_order_whatsapp_template,
 	get_document_pdf_link,
@@ -17,7 +18,7 @@ def on_sales_invoice_submit(doc, method=None):
 	try:
 		_send_invoice_message(doc)
 	except Exception:
-		frappe.log_error(
+		log_error(
 			title="WhatsApp invoice message failed to queue",
 			message=f"Sales Invoice: {doc.name}\n{frappe.get_traceback()}",
 		)

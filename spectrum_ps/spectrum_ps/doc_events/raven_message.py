@@ -9,7 +9,7 @@ from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.config.twilio_templates import TEMPLATE_REACH_OUT_MESSAGE
 from spectrum_ps.context_managers import as_user
 from spectrum_ps.integrations.twilio import send_whatsapp_message, send_whatsapp_template_message
-from spectrum_ps.logger import get_logger
+from spectrum_ps.logger import get_logger, log_error
 from spectrum_ps.messaging import (
 	CUSTOMER_DOCTYPE,
 	REALTOR_DOCTYPE,
@@ -292,14 +292,14 @@ def deliver_template_message_to_whatsapp(
 	"""
 
 	if not template_id:
-		frappe.log_error(
+		log_error(
 			title="WhatsApp template: no template id passed",
 			message=f"Customer: {customer}\nSale Order: {sales_order}",
 		)
 		return
 
 	if not customer:
-		frappe.log_error(
+		log_error(
 			title="WhatsApp template: no customer passed",
 			message=f"Template: {template_id}\n Sales Order: {sales_order}",
 		)
@@ -313,7 +313,7 @@ def deliver_template_message_to_whatsapp(
 	mobile = (frappe.db.get_value(party_doctype, customer, "mobile_no") or "").strip()
 
 	if not mobile:
-		frappe.log_error(
+		log_error(
 			title=f"WhatsApp template: {party_doctype.lower()} has no mobile_no",
 			message=f"{party_doctype}: {customer}\nSales Order: {sales_order}\nTemplate:{template_id}",
 		)
@@ -328,7 +328,7 @@ def deliver_template_message_to_whatsapp(
 			to=mobile, content_sid=template_id, content_variables=content_variables
 		)
 	except Exception:
-		frappe.log_error(title=f"WhatsApp template failed: {template_id}", message=frappe.get_traceback())
+		log_error(title=f"WhatsApp template failed: {template_id}", message=frappe.get_traceback())
 		return
 
 	frappe.cache.set_value(key, sid, expires_in_sec=86400)
@@ -359,7 +359,7 @@ def deliver_to_whatsapp(
 	mobile = (frappe.db.get_value(party_doctype, customer, "mobile_no") or "").strip()
 
 	if not mobile:
-		frappe.log_error(
+		log_error(
 			title=f"Raven → WhatsApp: {party_doctype.lower()} has no mobile_no",
 			message=f"{party_doctype}: {customer}\nSales Order: {sales_order}",
 		)
@@ -369,7 +369,7 @@ def deliver_to_whatsapp(
 	if file_url:
 		media_url = get_public_media_url(file_url)
 		if not media_url:
-			frappe.log_error(
+			log_error(
 				title="Raven → WhatsApp: attachment could not be shared",
 				message=f"File: {file_url}\nMessage: {message_id}\n{party_doctype}: {customer}",
 			)
@@ -398,7 +398,7 @@ def deliver_to_whatsapp(
 			persistent_action=persistent_action,
 		)
 	except Exception:
-		frappe.log_error(
+		log_error(
 			title="Raven → WhatsApp failed",
 			message=frappe.get_traceback(),
 		)
@@ -424,7 +424,7 @@ def record_outbound_message(message_id: str, recipient: str, recipient_type: str
 			}
 		).insert(ignore_permissions=True)
 	except Exception:
-		frappe.log_error(
+		log_error(
 			title="Raven → WhatsApp: sent message could not be logged",
 			message=f"Message: {message_id}\nSID: {sid}\n{frappe.get_traceback()}",
 		)
@@ -455,7 +455,7 @@ def send_pending_attachments(customer: str, party_doctype: str = "Customer"):
 
 	mobile = (frappe.db.get_value(party_doctype, customer, "mobile_no") or "").strip()
 	if not mobile:
-		frappe.log_error(
+		log_error(
 			title=f"WhatsApp held attachments: {party_doctype.lower()} has no mobile_no",
 			message=f"{party_doctype}: {customer}",
 		)
@@ -465,7 +465,7 @@ def send_pending_attachments(customer: str, party_doctype: str = "Customer"):
 		try:
 			send_whatsapp_message(to=mobile, body=item.get("body"), media_url=item.get("media_url"))
 		except Exception:
-			frappe.log_error(
+			log_error(
 				title="WhatsApp held attachment failed",
 				message=f"{party_doctype}: {customer}\n{frappe.get_traceback()}",
 			)
