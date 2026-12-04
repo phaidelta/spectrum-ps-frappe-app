@@ -133,11 +133,15 @@ class TestTicketChatMembers(IntegrationTestCase):
 		after.assert_not_called()
 
 	def test_user_roles(self):
-		with patch.object(
-			members.frappe,
-			"get_all",
-			side_effect=[["tech@x.com"], ["admin@x.com"]],
-		):
+		def get_all(doctype, filters=None, **kwargs):
+			if doctype == "Has Role":
+				return ["tech@x.com"] if filters["role"] == "Technician" else ["admin@x.com"]
+			if doctype == "Technician":
+				# staff@x.com keeps a Technician record but lost the role: not a technician
+				return ["tech@x.com", "staff@x.com"]
+			raise AssertionError(doctype)
+
+		with patch.object(members.frappe, "get_all", side_effect=get_all):
 			roles = members._user_roles(["tech@x.com", "admin@x.com", "staff@x.com"])
 		self.assertEqual(
 			roles,
