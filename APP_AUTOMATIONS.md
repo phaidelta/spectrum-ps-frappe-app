@@ -32,6 +32,22 @@ Registered on `on_update` by
   is available). Other Technician fields keep their DocType defaults.
 - Technician creation is checked by the linked `user`, so subsequent User
   updates do not create a duplicate Technician.
+- Removing the `Technician` role does not delete the Technician record: it stays
+  for the technician's details, but the user is no longer a technician (see
+  "Who Is a Technician").
+
+## Who Is a Technician
+
+`spectrum_ps/technicians.py` (`technician_user_ids`, `is_technician`) is the
+single rule: a user is a technician if and only if they have the `Technician`
+role. A `Technician` record without the role does not count. Chat auto-add,
+chat sender roles and technician removal from inactive ticket chats all use it.
+
+- Every technician should have a Technician record. The User hook above creates
+  it when the role is given, and inserting a Technician record gives the role
+  (deleting the record removes it). A user with the role but no record is still
+  treated as a technician, and a warning naming them is written to the
+  `spectrum_ps` log; saving the User creates the record.
 
 ## Customer and Raven Bot
 
@@ -150,8 +166,8 @@ Customer or a Realtor.
   - every user in `users_to_add_to_chat_channels`, and
   - if `add_all_administrators` is enabled, every user with the `Administrator`
     or `System Manager` role, except technicians (users with the `Technician`
-    role or a `Technician` record). A technician listed in the table is still
-    added.
+    role; a `Technician` record without the role does not count). A technician
+    listed in the table is still added.
   User IDs are de-duplicated and existing channel members are skipped. Disabled
   users and users without a `Raven User` record are skipped and logged as
   warnings; added users are logged.
@@ -199,10 +215,10 @@ through `on_update_after_submit`; submitting a draft runs `on_update`.
   the ticket is closed and the channel is inactive.
 - On transition into `Cancelled`, `Completed`, `Paid` or `Closed`, attempt to remove
   assigned technicians from the Sales Order's Raven Channel. Only active ToDo
-  assignments for users with both a Technician record and Raven User record
-  are eligible, except users with the `System Manager` role, who keep the chat
-  even when they assigned themselves as technician (same rule as ToDo
-  cancellation). Missing channels/members are skipped; individual removal
+  assignments for users with the `Technician` role and a Raven User record
+  are eligible (a Technician record without the role does not count), except
+  users with the `System Manager` role, who keep the chat even when they
+  assigned themselves as technician (same rule as ToDo cancellation). Missing channels/members are skipped; individual removal
   errors are logged.
 
 `Sales Order.on_update` and `Sales Order.on_update_after_submit` also call
@@ -596,7 +612,8 @@ transaction commits, and a failure is only logged.
 ticket's chat. The admin app, the technician app, the chat members dialog and
 WhatsApp all use it, so a person has the same label everywhere:
 
-- Technician (has a Technician record): `Name (Technician)`.
+- Technician (has the `Technician` role; a Technician record alone does not
+  count): `Name (Technician)`.
 - Administrator or System Manager role, or the Administrator user:
   `Name (Administrator)`.
 - Both: `Name (Technician)` on tickets they are assigned to, otherwise

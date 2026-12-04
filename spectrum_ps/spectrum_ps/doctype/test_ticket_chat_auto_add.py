@@ -110,15 +110,18 @@ class TestTicketChatAutoAdd(IntegrationTestCase):
 			with self.assertRaises(frappe.PermissionError):
 				auto_members.preview_auto_add_users()
 
-	def test_technicians_by_role_or_record(self):
-		with patch.object(
-			auto_members.frappe,
-			"get_all",
-			side_effect=lambda doctype, **kwargs: (
-				["role@x.com"] if doctype == "Has Role" else ["record@x.com"]
-			),
-		):
+	def test_technicians_by_role_only(self):
+		def get_all(doctype, filters=None, **kwargs):
+			if doctype == "Has Role":
+				self.assertEqual(filters["role"], "Technician")
+				return ["role@x.com"]
+			if doctype == "Technician":
+				return ["role@x.com", "record@x.com"]
+			raise AssertionError(doctype)
+
+		with patch.object(auto_members.frappe, "get_all", side_effect=get_all):
+			# record@x.com only has a Technician record (role taken away): not a technician
 			self.assertEqual(
 				auto_members._technician_user_ids(["role@x.com", "record@x.com", "other@x.com"]),
-				{"role@x.com", "record@x.com"},
+				{"role@x.com"},
 			)
