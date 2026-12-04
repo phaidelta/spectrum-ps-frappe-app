@@ -279,8 +279,13 @@ assignee from the linked Sales Order Raven Channel. Users with the
 
 `ToDo.on_trash` calls `remove_assigned_user_on_trash`. If the ToDo is not
 already `Cancelled`, remove its assignee from the linked channel before
-deletion. Removal is skipped if the assignee is not a Raven User or the Sales
-Order has no channel, and System Manager users are retained.
+deletion. Removal is skipped if the assignee is not a Raven User, the Sales
+Order has no channel, or the assignee is no longer a member of the channel
+(technicians are already removed on `Completed`/`Paid`/`Closed`/`Cancelled`
+while their ToDo stays open, and staff can remove people from the chat member
+dialog). System Manager users are retained. If Raven still fails to remove the
+member, the error is written to the Error Log and the ToDo save (and any ticket
+status change or unassignment around it) goes ahead.
 
 ## Raven Messages and WhatsApp
 

@@ -119,14 +119,34 @@ def remove_assigned_user(doc, method=None):
 		frappe.log(f"Sales Order `{sales_order.name}` has no Raven Channel linked; nothing to remove")
 		return
 
-	with as_user(SYSTEM_MANAGER_USER):
-		# nosemgrep: frappe-semgrep-rules.rules.security.frappe-codeinjection-eval
-		frappe.call(
-			"raven.api.raven_channel_member.remove_channel_member",
-			user_id=assigned_to,
-			channel_id=sales_order.custom_raven_channel,
+	channel_id = sales_order.custom_raven_channel
+
+	# The assignee may already be out of the chat: technicians are removed when the
+	# ticket reaches Completed/Paid/Closed/Cancelled while their ToDo stays open, and
+	# staff can remove people from the chat's member dialog. Raven throws for a
+	# non-member, which would block unassigning (and the status change around it).
+	if not frappe.db.exists("Raven Channel Member", {"channel_id": channel_id, "user_id": assigned_to}):
+		frappe.log(f"Raven User `{user.name}` is not in Channel `{channel_id}`; nothing to remove")
+		return
+
+	try:
+		with as_user(SYSTEM_MANAGER_USER):
+			# nosemgrep: frappe-semgrep-rules.rules.security.frappe-codeinjection-eval
+			frappe.call(
+				"raven.api.raven_channel_member.remove_channel_member",
+				user_id=assigned_to,
+				channel_id=channel_id,
+			)
+		frappe.log(f"Removed Raven User `{user.name}` from Channel `{channel_id}`")
+	except Exception:
+		# Leaving the chat is a side effect of unassigning; never let it fail the ToDo save.
+		frappe.clear_last_message()
+		frappe.log_error(
+			title=f"Failed removing {assigned_to} from channel {channel_id}",
+			message=frappe.get_traceback(),
+			reference_doctype="ToDo",
+			reference_name=doc.name,
 		)
-		frappe.log(f"Removed Raven User `{user.name}` from Channel `{sales_order.custom_raven_channel}`")
 
 
 def remove_assigned_user_on_cancel(doc, method=None):
