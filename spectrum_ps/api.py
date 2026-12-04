@@ -324,10 +324,10 @@ def send_customer_email_login_link(email: str):
 		frappe.clear_messages()
 	except frappe.OutgoingEmailError:
 		frappe.clear_messages()
-		log_error(title="Login link email could not be sent", message=frappe.get_traceback())
+		frappe.log_error(title="Login link email could not be sent", message=frappe.get_traceback())
 	except Exception:
 		frappe.clear_messages()
-		log_error(
+		frappe.log_error(
 			title="Login link generation failed unexpectedly",
 			message=frappe.get_traceback(),
 		)
