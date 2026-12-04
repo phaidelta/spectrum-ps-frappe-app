@@ -30,157 +30,183 @@
         "state": "New",
         "action": "Assign",
         "next_state": "Assigned",
-        "allowed": "System Manager"
+        "allowed": "System Manager",
+        "allow_self_approval": 1
       },
       {
         "state": "Assigned",
         "action": "Accept",
         "next_state": "Accepted",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Accepted",
         "action": "Start Work",
         "next_state": "In Progress",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Assigned",
         "action": "Cancel",
         "next_state": "Cancelled",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Assigned",
         "action": "Put on Hold",
         "next_state": "On Hold",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "In Progress",
         "action": "Resolve",
         "next_state": "Resolved",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Resolved",
         "action": "Confirm",
         "next_state": "Completed",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "On Hold",
         "action": "Reopen",
         "next_state": "Reopened",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "New",
         "action": "Cancel",
         "next_state": "Cancelled",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Accepted",
         "action": "Put on Hold",
         "next_state": "On Hold",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Accepted",
         "action": "Cancel",
         "next_state": "Cancelled",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "In Progress",
         "action": "Put on Hold",
         "next_state": "On Hold",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "In Progress",
         "action": "Cancel",
         "next_state": "Cancelled",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Resolved",
         "action": "Put on Hold",
         "next_state": "On Hold",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Resolved",
         "action": "Cancel",
         "next_state": "Cancelled",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Completed",
         "action": "Start Work",
         "next_state": "In Progress",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Completed",
         "action": "Reopen",
         "next_state": "Reopened",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "On Hold",
         "action": "Start Work",
         "next_state": "In Progress",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "On Hold",
         "action": "Resolve",
         "next_state": "Resolved",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "On Hold",
         "action": "Confirm",
         "next_state": "Completed",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "On Hold",
         "action": "Cancel",
         "next_state": "Cancelled",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Reopened",
         "action": "Assign",
         "next_state": "Assigned",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Reopened",
         "action": "Start Work",
         "next_state": "In Progress",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Assigned",
         "action": "Reject",
         "next_state": "On Hold",
-        "allowed": "All"
+        "allowed": "All",
+        "allow_self_approval": 1
       },
       {
         "state": "Completed",
         "action": "Payment",
         "next_state": "Paid",
-        "allowed": "System Manager"
+        "allowed": "System Manager",
+        "allow_self_approval": 1
       },
       {
         "state": "Paid",
         "action": "Close",
         "next_state": "Closed",
-        "allowed": "System Manager"
+        "allowed": "System Manager",
+        "allow_self_approval": 1
       }
     ]
   }
