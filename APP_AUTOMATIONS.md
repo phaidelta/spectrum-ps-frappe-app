@@ -309,11 +309,14 @@ Order has no channel, and System Manager users are retained.
   to this order if none is set. Each realtor's active order is switched to this
   order, so their reply comes back to the channel that last messaged them.
   Text is stripped from Raven's HTML representation and the
-  sender's first name is prepended as `*Name*:`. An attachment without a
-  caption is sent with just `*Name*`.
+  sender's first name and chat role are prepended as `*Name (Technician)*:` or
+  `*Name (Administrator)*:` (see "Chat Sender Roles"; staff with neither role
+  get just `*Name*:`). The closed-window template's `agent_name` is the same
+  label. An attachment without a caption is sent with just `*Name (Role)*`.
 - Replies: when the staff message is a Raven reply (`is_reply` with
   `linked_message`), a quote line `> Name: text…` (the original's sender, as
-  `Name (Customer)` / `Name (Realtor)` for a bot, and its text cut to 80
+  `Name (Customer)` / `Name (Realtor)` for a bot or `Name (Technician)` /
+  `Name (Administrator)` for staff, and its text cut to 80
   characters, or "📷 Photo" / "📎 File") goes between the sender line and the
   text. Twilio cannot send a WhatsApp reply that quotes a message itself, so
   the quote is part of the text. The closed-window template carries the text
@@ -577,8 +580,8 @@ transaction commits, and a failure is only logged.
 ## Chat Sender Roles
 
 `spectrum_ps/chat/sender_roles.py` decides the role staff are shown with in a
-ticket's chat. The admin app, the technician app and the chat members dialog
-all use it, so a person has the same label everywhere:
+ticket's chat. The admin app, the technician app, the chat members dialog and
+WhatsApp all use it, so a person has the same label everywhere:
 
 - Technician (has a Technician record): `Name (Technician)`.
 - Administrator or System Manager role, or the Administrator user:

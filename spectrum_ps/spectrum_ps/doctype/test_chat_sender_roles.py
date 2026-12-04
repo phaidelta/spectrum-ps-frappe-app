@@ -1,9 +1,12 @@
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from spectrum_ps import whatsapp_context
 from spectrum_ps.chat import sender_roles
+from spectrum_ps.spectrum_ps.doc_events import raven_message
 
 BOTH = "both@x.com"
 TECH = "tech@x.com"
@@ -82,3 +85,46 @@ class TestChatSenderRoles(IntegrationTestCase):
 			result = sender_roles.get_sender_roles("CH-1", f'["{BOTH}", "{STAFF}"]')
 		self.assertEqual(result, {BOTH: "Technician", STAFF: None})
 		staff_roles.assert_called_once_with([BOTH, STAFF], "SO-1")
+
+	def test_whatsapp_staff_message_names_the_role(self):
+		doc = frappe._dict(
+			name="MSG-1", channel_id="CH-1", owner=BOTH, message_type="Text", text="<p>On my way</p>"
+		)
+		so = SimpleNamespace(name="SO-1")
+		customer = SimpleNamespace(name="CUST-A", doctype="Customer")
+		with (
+			patch.object(raven_message, "_get_sales_order_and_recipients", return_value=(so, customer, [])),
+			patch.object(
+				raven_message.frappe,
+				"get_doc",
+				return_value=SimpleNamespace(first_name="Sam", full_name="Sam Both", name=BOTH),
+			),
+			patch.object(raven_message, "staff_role", return_value="Technician") as staff_role,
+			patch.object(raven_message, "get_party_active_sales_order", return_value="SO-1"),
+			patch.object(raven_message.frappe, "enqueue") as enqueue,
+		):
+			raven_message._forward_staff_message(doc)
+
+		staff_role.assert_called_once_with(BOTH, "SO-1")
+		self.assertEqual(enqueue.call_args.kwargs["body"], "*Sam (Technician)*:\nOn my way")
+		self.assertEqual(
+			enqueue.call_args.kwargs["template"]["content_variables"]["agent_name"], "Sam (Technician)"
+		)
+
+	def test_whatsapp_quote_of_a_staff_message_names_the_role(self):
+		message = frappe._dict(
+			text="Gate is open", message_type="Text", file=None, owner=ADMIN, bot=None, channel_id="CH-1"
+		)
+
+		def get_value(doctype, name, fields, as_dict=False):
+			return message if doctype == "Raven Message" else {"first_name": "Adam"}
+
+		with (
+			patch.object(whatsapp_context.frappe.db, "get_value", side_effect=get_value),
+			patch.object(whatsapp_context, "ticket_for_channel", return_value="SO-1"),
+			patch.object(whatsapp_context, "staff_role", return_value="Administrator") as staff_role,
+		):
+			quote = whatsapp_context.whatsapp_quote_for_raven_message("RM-1")
+
+		staff_role.assert_called_once_with(ADMIN, "SO-1")
+		self.assertEqual(quote, "> Adam (Administrator): Gate is open")

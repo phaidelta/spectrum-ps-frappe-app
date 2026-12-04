@@ -14,6 +14,7 @@ from urllib.parse import quote
 import frappe
 from frappe import _
 
+from .chat.sender_roles import staff_role, ticket_for_channel, with_role
 from .messaging import PARTY_DOCTYPES, get_party_role_label, party_field
 
 INBOUND_QUEUE = "Customer Message Inbound Queue"
@@ -180,7 +181,10 @@ def _raven_message_author(message) -> str:
 		return frappe.db.get_value("Raven User", message.bot, "full_name") or message.bot
 
 	user = frappe.db.get_value("User", message.owner, ["first_name", "full_name"], as_dict=True) or {}
-	return (user.get("first_name") or user.get("full_name") or message.owner or "").strip()
+	name = (user.get("first_name") or user.get("full_name") or message.owner or "").strip()
+	# Staff are named with their role in this ticket's chat, as in the chat apps
+	ticket = ticket_for_channel(message.get("channel_id"))
+	return with_role(name, staff_role(message.owner, ticket)) if message.owner else name
 
 
 def whatsapp_quote_for_raven_message(raven_message: str | None) -> str | None:
@@ -191,7 +195,7 @@ def whatsapp_quote_for_raven_message(raven_message: str | None) -> str | None:
 	message = frappe.db.get_value(
 		"Raven Message",
 		raven_message,
-		["text", "message_type", "file", "owner", "bot"],
+		["text", "message_type", "file", "owner", "bot", "channel_id"],
 		as_dict=True,
 	)
 	if not message:
