@@ -212,6 +212,14 @@ The ticket Number Cards in `fixtures/number_card.json` (`New Ticket`,
 and are left out of these counts. `Completed` counts tickets in `Completed`,
 `Paid` and `Closed`.
 
+Every transition of the `Track status` workflow (`fixtures/workflow.json`) has
+`allow_self_approval: 1`, so the user who created a ticket can also move it
+(for example Assign or Cancel it, which the admin UI's Delete does first).
+Frappe skips field defaults when it imports fixtures, so a transition without
+the field is stored with self approval off and fails with "Self approval is
+not allowed" for the ticket's owner. Keep the field on any new transition;
+`test_deployment_integrity` checks it against `deployment_ground_truth.json`.
+
 ## Payments and Paid Tickets
 
 `Payment Entry.on_submit` calls

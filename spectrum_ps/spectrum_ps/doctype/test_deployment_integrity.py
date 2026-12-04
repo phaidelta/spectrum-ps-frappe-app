@@ -77,9 +77,12 @@ class TestDeploymentIntegrity(IntegrationTestCase):
 				f"Workflow states differ from ground truth for {workflow_name}",
 			)
 
-			transition_fields = ("state", "action", "next_state", "allowed")
+			# allow_self_approval must be explicit: fixture import skips field defaults, so a missing
+			# value lands as 0 and the ticket's creator gets "Self approval is not allowed".
+			transition_fields = ("state", "action", "next_state", "allowed", "allow_self_approval")
 			actual_transitions = {
-				tuple(row[fieldname] for fieldname in transition_fields) for row in workflow["transitions"]
+				tuple(row.get(fieldname) for fieldname in transition_fields)
+				for row in workflow["transitions"]
 			}
 			expected_transitions = {
 				tuple(row[fieldname] for fieldname in transition_fields) for row in requirement["transitions"]
@@ -194,9 +197,10 @@ class TestDeploymentIntegrity(IntegrationTestCase):
 				f"Installed workflow states differ from ground truth for {workflow_name}",
 			)
 
-			transition_fields = ("state", "action", "next_state", "allowed")
+			transition_fields = ("state", "action", "next_state", "allowed", "allow_self_approval")
 			actual_transitions = {
-				(row.state, row.action, row.next_state, row.allowed) for row in workflow.transitions
+				(row.state, row.action, row.next_state, row.allowed, int(row.allow_self_approval or 0))
+				for row in workflow.transitions
 			}
 			expected_transitions = {
 				tuple(row[fieldname] for fieldname in transition_fields) for row in requirement["transitions"]
