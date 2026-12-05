@@ -10,7 +10,7 @@ by hand at any time the workflow allows it.
 import frappe
 from frappe import _
 from frappe.model.workflow import apply_workflow
-from frappe.utils import flt
+from frappe.utils import flt, now_datetime
 
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.context_managers import as_user
@@ -42,6 +42,22 @@ def on_sales_order_update(doc, method=None):
 		return
 
 	_enqueue_check(doc.name)
+
+
+def stamp_paid_on(doc, method=None):
+	"""Record when the ticket moved to `Paid`, for the `Sales Order Paid Aging` notification.
+
+	Runs before the ticket is saved, so the time is stored with the status change. Set again each
+	time the ticket enters `Paid`; kept as history once it moves on.
+	"""
+	if doc.get(TICKET_STATUS_FIELD) != STATUS_PAID:
+		return
+
+	before = doc.get_doc_before_save()
+	if before and before.get(TICKET_STATUS_FIELD) == STATUS_PAID and doc.get("custom_paid_on"):
+		return
+
+	doc.custom_paid_on = now_datetime()
 
 
 def get_payment_sales_orders(doc) -> list[str]:

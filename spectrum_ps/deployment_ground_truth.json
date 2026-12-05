@@ -61,6 +61,7 @@
     "Sales Order": [
       "custom_notes",
       "custom_other_linked_customers",
+      "custom_paid_on",
       "custom_priority",
       "custom_raven_channel",
       "custom_ticket_status",
@@ -122,6 +123,7 @@
       "Payment confirmation",
       "Sales invoice notification",
       "Sales Order Aging",
+      "Sales Order Paid Aging",
       "Sales Order Completed",
       "Sales Order Completed - Realtor",
       "Sales Order Created",

@@ -281,6 +281,15 @@ not allowed" for the ticket's owner. Keep the field on any new transition;
   paying. Once the customer agrees, a System Manager applies `Close`
   (`Paid -> Closed`, the only way into `Closed`). `Closed` is the final state
   and ends the conversation (see "Inactive chats" below).
+- `Sales Order.before_save` and `Sales Order.before_update_after_submit` call
+  `spectrum_ps.spectrum_ps.doc_events.ticket_payment.stamp_paid_on`. When a
+  ticket enters `Paid` (by the automatic move or by hand), it stores the time in
+  the read-only `custom_paid_on` field ("Paid On"). Saving a ticket that is
+  already `Paid` keeps the original time, and the field is kept as history once
+  the ticket moves on to `Closed`. Tickets that were `Paid` before this field
+  existed have no time stored, so they get no aging email.
+- `Sales Order Paid Aging` (see "Email Notifications") uses that time to email
+  System Managers about tickets left in `Paid` for over a day.
 
 ## ToDo Assignments
 
@@ -691,6 +700,15 @@ tickets that are not cancelled (`docstatus < 2`), still have ticket status
 a `New` ticket to `Assigned`. The condition can't read `_assign` (Frappe's
 condition evaluator refuses fields that start with `_`) or query the database
 (Notification conditions only get `doc`, `nowdate` and `frappe.utils`).
+
+`Sales Order Paid Aging` is a `Minutes After` Notification (1440 minutes, so
+24 hours, after `custom_paid_on`) that emails users with the `System Manager`
+and `Administrator` roles when a ticket is still `Paid` a day after it became
+`Paid`. Frappe's offset job (`trigger_offset_alerts`, every 5 minutes, scheduler
+must be enabled) sends it up to 5 minutes after the day is up, once per entry
+into `Paid`. Its Python condition matches tickets that are not cancelled
+(`docstatus < 2`) and still have ticket status `Paid`, so a ticket closed within
+the day gets nothing.
 
 ## Related Behavior Outside Document Hooks
 

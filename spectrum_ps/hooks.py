@@ -198,6 +198,9 @@ doc_events = {
 			"spectrum_ps.handlers.on_sales_order_change",
 		],
 		"before_validate": "spectrum_ps.spectrum_ps.doc_events.sales_order.before_validate",
+		# Ticket status changes arrive as updates after submit; before_save covers drafts
+		"before_save": "spectrum_ps.spectrum_ps.doc_events.ticket_payment.stamp_paid_on",
+		"before_update_after_submit": "spectrum_ps.spectrum_ps.doc_events.ticket_payment.stamp_paid_on",
 	},
 	"User": {"on_update": "spectrum_ps.spectrum_ps.doc_events.user.check_and_add_role"},
 	"ToDo": {
@@ -398,6 +401,7 @@ fixtures = [
 					"Admin Notification - Work in Progress",
 					"Admin Notification - Work Resolved",
 					"Sales Order Aging",
+					"Sales Order Paid Aging",
 					"Payment confirmation",
 					"Sales invoice notification",
 					"Sales Order Completed",
