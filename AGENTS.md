@@ -30,7 +30,7 @@ bench get-app <repository-url> --branch version-16
 bench --site <site-name> install-app spectrum_ps
 ```
 
-In this repository, the CI workflow is the authoritative example of the complete dependency and site setup. It installs ERPNext from `version-16` and Raven from its `develop` branch before installing this app.
+In this repository, the CI workflow is the authoritative example of the complete dependency and site setup. It installs Frappe and ERPNext from `version-16` and Raven from its `develop` branch before installing this app.
 
 Do not try to install Frappe as an ordinary local package to resolve missing imports. Bench owns the Frappe runtime and its dependencies. Without a bench environment, Frappe-dependent tests and runtime checks cannot run; static lint may also report unresolved Frappe imports or types. Report that limitation clearly and still run applicable formatting, syntax, JSON, and other available checks.
 
