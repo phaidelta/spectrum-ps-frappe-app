@@ -1,23 +1,6 @@
 [
   {
     "doctype": "Dashboard",
-    "name": "Spectrum PS Dashboard",
-    "dashboard_name": "Spectrum PS Dashboard",
-    "is_default": 0,
-    "is_standard": 0,
-    "charts": [
-      { "chart": "Tickets Over Time", "width": "Half" },
-      { "chart": "Tickets by Status", "width": "Half" }
-    ],
-    "cards": [
-      { "card": "New Tickets" },
-      { "card": "Ongoing Tickets" },
-      { "card": "Resolved" },
-      { "card": "New Customers" }
-    ]
-  },
-  {
-    "doctype": "Dashboard",
     "name": "Spectrum PS Dashboard SalesOrder",
     "dashboard_name": "Spectrum PS Dashboard SalesOrder",
     "is_default": 0,

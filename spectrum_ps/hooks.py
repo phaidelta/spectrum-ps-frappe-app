@@ -319,7 +319,7 @@ fixtures = [
 	},
 	{
 		"dt": "Dashboard",
-		"filters": [["name", "in", ["Spectrum PS Dashboard", "Spectrum PS Dashboard SalesOrder"]]],
+		"filters": [["name", "in", ["Spectrum PS Dashboard SalesOrder"]]],
 	},
 	{
 		"dt": "Custom Field",
