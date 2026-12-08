@@ -243,6 +243,15 @@ The ticket Number Cards in `fixtures/number_card.json` (`New Ticket`,
 and are left out of these counts. `Completed` counts tickets in `Completed`,
 `Paid` and `Closed`.
 
+The only shipped Dashboard is `Spectrum PS Dashboard SalesOrder`
+(`fixtures/dashboard.json`). Frappe's desk boot checks the cards and charts of
+every Dashboard for each user, so a Dashboard that links a missing Number Card
+or Dashboard Chart logs a "not found" Error Log on desk loads. The old
+Helpdesk-era `Spectrum PS Dashboard` (cards `New Tickets`, `Ongoing Tickets`,
+`Resolved`, `New Customers`; charts `Tickets Over Time`, `Tickets by Status`)
+did exactly that; the `remove_helpdesk_dashboard` patch deletes it on migrate.
+The admin UI reads Number Cards by name and never uses a Dashboard record.
+
 Every transition of the `Track status` workflow (`fixtures/workflow.json`) has
 `allow_self_approval: 1`, so the user who created a ticket can also move it
 (for example Assign or Cancel it, which the admin UI's Delete does first).
