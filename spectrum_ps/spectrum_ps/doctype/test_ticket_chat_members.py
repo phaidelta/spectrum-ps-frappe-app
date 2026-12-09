@@ -151,3 +151,63 @@ class TestTicketChatMembers(IntegrationTestCase):
 				"staff@x.com": members.ROLE_STAFF,
 			},
 		)
+
+
+class TestJoinTicketChat(IntegrationTestCase):
+	def _patch_read(self, is_member=False, technician=False, can_join=True, blocked=None):
+		return (
+			patch.object(members, "_ticket_for_channel", return_value="SO-1"),
+			patch.object(members.frappe, "has_permission", return_value=True),
+			patch.object(members, "_is_member", return_value=is_member),
+			patch.object(members, "is_technician", return_value=technician),
+			patch.object(members, "can_join_self", return_value=can_join),
+			patch.object(members, "_join_blocked_reason", return_value=blocked),
+		)
+
+	def test_member_gets_no_reason(self):
+		a, b, c, d, e, f = self._patch_read(is_member=True)
+		with a, b, c, d, e, f:
+			result = members.get_my_membership("CH-1")
+		self.assertTrue(result["is_member"])
+		self.assertIsNone(result["reason"])
+		self.assertFalse(result["can_join"])
+
+	def test_technician_system_manager_is_told_why_and_can_join(self):
+		a, b, c, d, e, f = self._patch_read(technician=True)
+		with a, b, c, d, e, f:
+			result = members.get_my_membership("CH-1")
+		self.assertFalse(result["is_member"])
+		self.assertEqual(result["reason"], members.NOT_MEMBER_TECHNICIAN)
+		self.assertTrue(result["can_join"])
+
+	def test_without_join_role_cannot_join(self):
+		a, b, c, d, e, f = self._patch_read(can_join=False)
+		with a, b, c, d, e, f:
+			result = members.get_my_membership("CH-1")
+			self.assertEqual(result["reason"], members.NOT_MEMBER_NOT_ADDED)
+			self.assertFalse(result["can_join"])
+			with self.assertRaises(frappe.PermissionError):
+				members.join_chat("CH-1")
+
+	def test_blocked_join_says_why(self):
+		a, b, c, d, e, f = self._patch_read(blocked="Not in workspace")
+		with a, b, c, d, e, f:
+			result = members.get_my_membership("CH-1")
+			self.assertFalse(result["can_join"])
+			self.assertEqual(result["join_blocked"], "Not in workspace")
+			with self.assertRaises(frappe.PermissionError):
+				members.join_chat("CH-1")
+
+	def test_join_adds_only_the_current_user(self):
+		a, b, c, d, e, f = self._patch_read()
+		with a, b, c, d, e, f, patch.object(members, "_insert_members") as insert:
+			result = members.join_chat("CH-1")
+		insert.assert_called_once_with("CH-1", [frappe.session.user])
+		self.assertEqual(result["added"], [frappe.session.user])
+
+	def test_join_when_already_member_adds_nobody(self):
+		a, b, c, d, e, f = self._patch_read(is_member=True)
+		with a, b, c, d, e, f, patch.object(members, "_insert_members") as insert:
+			result = members.join_chat("CH-1")
+		insert.assert_not_called()
+		self.assertEqual(result["added"], [])

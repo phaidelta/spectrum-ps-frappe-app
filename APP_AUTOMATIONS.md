@@ -676,6 +676,18 @@ the `custom_raven_channel` of a Sales Order.
   ticket's customer or realtors instead (`sync_sales_order_realtors`).
 - Assigning a technician still adds them through the ToDo hook, so a removed
   technician who is assigned again rejoins the chat.
+- `get_my_membership` (GET, needs read on the Raven Channel): whether the
+  current user is in the chat. If not, `reason` is `technician` (they have the
+  Technician role, so the administrators auto-add rule left them out, or they
+  left when unassigned or the ticket was done) or `not_added` (not auto-added
+  when the ticket was created, or removed since). `can_join` is true for a role
+  in `JOIN_TICKET_CHAT_ROLES` (`logic_config.py`, System Manager; also the
+  Administrator user) unless `join_blocked` explains why not: no or disabled
+  Raven User, not in the channel's Raven Workspace, or no write on the Sales
+  Order. The admin app disables its message box for non-members and shows a
+  banner with this reason and how to join.
+- `join_chat` (POST): adds the current user to the chat, with the same checks
+  as `can_join`, and posts the usual "added" system message.
 
 ## Auto-added Ticket Chat Members Preview (Admin App)
 
