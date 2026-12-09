@@ -4,6 +4,10 @@ Staff see who is in a ticket's chat, labelled by their role, and add or remove s
 Customers and realtors are in the chat through their Raven Bot because they are on the Sales Order, so
 they are listed but can't be added or removed here: that is done by changing the ticket's customer or
 realtors (see `sync_sales_order_realtors`), which also keeps WhatsApp and the active ticket in step.
+
+Someone who is not in a ticket's chat can't send messages in it. `get_my_membership` tells the admin app
+whether the current user is in the chat and, if not, why and whether they may add themselves
+(`join_chat`, for `JOIN_TICKET_CHAT_ROLES`).
 """
 
 import frappe
@@ -17,10 +21,15 @@ from spectrum_ps.chat.sender_roles import (
 	ROLE_TECHNICIAN,
 	staff_roles,
 )
-from spectrum_ps.config.logic_config import MANAGE_TICKET_CHAT_MEMBERS_ROLES
+from spectrum_ps.config.logic_config import JOIN_TICKET_CHAT_ROLES, MANAGE_TICKET_CHAT_MEMBERS_ROLES
 from spectrum_ps.messaging import CUSTOMER_DOCTYPE, REALTOR_DOCTYPE
+from spectrum_ps.technicians import is_technician
 
 SALES_ORDER = "Sales Order"
+
+# Why the current user is not in a ticket's chat (`get_my_membership`)
+NOT_MEMBER_TECHNICIAN = "technician"
+NOT_MEMBER_NOT_ADDED = "not_added"
 
 
 def _ticket_for_channel(channel_id: str) -> str:
@@ -203,6 +212,12 @@ def add_members(channel_id: str, members: list[str] | str) -> dict:
 		if member not in current:
 			to_add.append(member)
 
+	_insert_members(channel_id, to_add)
+	return {"added": to_add}
+
+
+def _insert_members(channel_id: str, to_add: list[str]):
+	"""Insert Raven Channel Member rows. Callers check permission first: staff are not channel admins."""
 	for member in to_add:
 		member_doc = frappe.get_doc(
 			{"doctype": "Raven Channel Member", "channel_id": channel_id, "user_id": member}
@@ -210,13 +225,10 @@ def add_members(channel_id: str, members: list[str] | str) -> dict:
 		# One "X added A, B" system message for the whole batch below, as Raven's own add does
 		member_doc.flags.ignore_cache_invalidation = True
 		member_doc.flags.ignore_system_message = True
-		# Staff here are not channel admins; the permission check is _check_can_manage above
 		member_doc.insert(ignore_permissions=True)
 
 	if to_add:
 		_after_members_added(channel_id, to_add)
-
-	return {"added": to_add}
 
 
 def _after_members_added(channel_id: str, members: list[str]):
@@ -248,3 +260,75 @@ def remove_member(channel_id: str, user_id: str) -> dict:
 
 	frappe.delete_doc("Raven Channel Member", member, ignore_permissions=True, delete_permanently=True)
 	return {"removed": user_id}
+
+
+def can_join_self(user: str | None = None) -> bool:
+	"""Whether the user may add themselves to a ticket's chat (`JOIN_TICKET_CHAT_ROLES`)."""
+	user = user or frappe.session.user
+	if user == "Administrator":
+		return True
+	return bool(set(frappe.get_roles(user)) & set(JOIN_TICKET_CHAT_ROLES))
+
+
+def _is_member(channel_id: str, user: str) -> bool:
+	return bool(frappe.db.exists("Raven Channel Member", {"channel_id": channel_id, "user_id": user}))
+
+
+def _join_blocked_reason(channel_id: str, ticket: str, user: str) -> str | None:
+	"""Why the user can't add themselves even with a join role, or None if they can."""
+	raven_user = frappe.db.get_value("Raven User", user, ["type", "enabled"], as_dict=True)
+	if not raven_user or raven_user.type == "Bot":
+		return _("You don't have a chat account (Raven User) yet.")
+	if not raven_user.enabled:
+		return _("Your chat account (Raven User) is disabled.")
+	if user not in _workspace_members(channel_id):
+		return _("You are not a member of this chat's Raven workspace.")
+	if not frappe.has_permission(SALES_ORDER, "write", doc=ticket):
+		return _("You can't edit ticket {0}.").format(ticket)
+	return None
+
+
+@frappe.whitelist(methods=["GET"])
+def get_my_membership(channel_id: str) -> dict:
+	"""Whether the current user is in a ticket's chat, and if not, why and whether they can join.
+
+	`reason` is `technician` when the user has the Technician role (the auto-add rule for administrators
+	leaves technicians out, and technicians leave the chat when they are unassigned or the ticket is
+	done), else `not_added` (not auto-added when the ticket was created, or removed since). `can_join` is
+	true for `JOIN_TICKET_CHAT_ROLES` unless `join_blocked` says why not.
+	"""
+	ticket = _check_can_read(channel_id)
+	user = frappe.session.user
+	result = {
+		"ticket": ticket,
+		"is_member": _is_member(channel_id, user),
+		"reason": None,
+		"can_join": False,
+		"join_blocked": None,
+	}
+	if result["is_member"]:
+		return result
+
+	result["reason"] = NOT_MEMBER_TECHNICIAN if is_technician(user) else NOT_MEMBER_NOT_ADDED
+	if can_join_self(user):
+		result["join_blocked"] = _join_blocked_reason(channel_id, ticket, user)
+		result["can_join"] = result["join_blocked"] is None
+	return result
+
+
+@frappe.whitelist(methods=["POST"])
+def join_chat(channel_id: str) -> dict:
+	"""Add the current user to a ticket's chat. Only for `JOIN_TICKET_CHAT_ROLES`."""
+	ticket = _check_can_read(channel_id)
+	user = frappe.session.user
+	if not can_join_self(user):
+		frappe.throw(
+			_("Only a System Manager can add themselves to a ticket's chat."), frappe.PermissionError
+		)
+	if _is_member(channel_id, user):
+		return {"added": []}
+	blocked = _join_blocked_reason(channel_id, ticket, user)
+	if blocked:
+		frappe.throw(blocked, frappe.PermissionError)
+	_insert_members(channel_id, [user])
+	return {"added": [user]}
