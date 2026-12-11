@@ -200,7 +200,7 @@ through `on_update_after_submit`; submitting a draft runs `on_update`.
   technician, so when a ticket is rejected and accepted by a different
   technician, that acceptance is announced too. Otherwise log and skip.
 - The welcome, technician-accepted and completion templates each have a realtor
-  version (`TEMPLATE_REALTOR_*` in `config/twilio_templates.py`), worded for the
+  version (see "WhatsApp Template IDs"), worded for the
   realtor on the ticket, with `realtor_name` and the order's `customer_name`.
   While a realtor template ID is empty, realtors get the customer template with
   their own name as `customer_name`. The realtor welcome template's "Show more"
@@ -329,6 +329,30 @@ dialog). System Manager users are retained. If Raven still fails to remove the
 member, the error is written to the Error Log and the ToDo save (and any ticket
 status change or unassignment around it) goes ahead.
 
+## WhatsApp Template IDs
+
+Every WhatsApp template the app sends is configured on the site, not in the
+code: the "Twilio WhatsApp Templates" section of `Spectrum PS Ticket Settings`
+has one Data field per template, holding its Twilio Content SID (`HX...`).
+Each Twilio account (e.g. the production sub-account) has its own IDs. The
+fields have no defaults and are not mandatory.
+
+- Customer templates: ticket received, technician accepted, ticket completed,
+  invoice created, payment received, and the reach-out message (closed 24-hour
+  window). `spectrum_ps.config.twilio_templates.get_template_id` reads a field
+  at send time; when it is empty it logs an Error Log "WhatsApp template not
+  configured: <label>" and that notification is not sent (and no System message
+  is posted for it).
+- Realtor versions (ticket received, technician accepted, ticket completed) are
+  optional: empty means realtors get the customer template, and nothing is
+  logged.
+- The reach-out template is only needed when Twilio says the 24-hour window is
+  closed, so an empty one is logged then (from
+  `integrations.twilio.send_message_with_fallback`), and that message is not
+  delivered.
+- The meta repo's `scripts/check-frappe-settings.sh` flags empty template
+  fields.
+
 ## Raven Messages and WhatsApp
 
 `Raven Message.before_insert` calls
@@ -411,7 +435,8 @@ status change or unassignment around it) goes ahead.
   (by Customer ID) with a PDF download link that opens without a login. The
   link carries a Frappe Document Share Key, which expires after System Settings
   "Document Share Key Expiry" (90 days by default). Realtors are not sent
-  invoices. If no item references a Sales Order, log and skip.
+  invoices. If no item references a Sales Order, log and skip. While the
+  invoice template ID is empty, log an error and skip.
 - Post a System message in the ticket channel noting the WhatsApp notification
   and its recipient.
 - Errors while preparing/queuing the message are caught and written to the
@@ -425,7 +450,7 @@ after the Paid-ticket check in "Payments and Paid Tickets".
 - The ticket is a Sales Order the payment references directly, otherwise the
   first Sales Order on a referenced Sales Invoice's items. Without one, log and
   skip.
-- Queue the `TEMPLATE_PAYMENT_RECEIVED` WhatsApp template to the paying Customer
+- Queue the payment received WhatsApp template to the paying Customer
   with `customer_name`, `amount` (formatted in the paid-from currency),
   `order_id` and `payment_link`, a PDF link to the Payment Entry that opens
   without a login (Document Share Key). Realtors are not sent payments. While

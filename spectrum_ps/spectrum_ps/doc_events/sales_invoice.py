@@ -1,7 +1,7 @@
 import frappe
 from frappe import _
 
-from spectrum_ps.config import TEMPLATE_SALES_INVOICE
+from spectrum_ps.config import TEMPLATE_SALES_INVOICE, get_template_id
 from spectrum_ps.logger import log_error
 from spectrum_ps.utils import (
 	enqueue_outbound_sales_order_whatsapp_template,
@@ -30,6 +30,10 @@ def _send_invoice_message(doc):
 		frappe.log(f"Sales Invoice `{doc.name}` has no Sales Order on its items; skipping customer message")
 		return
 
+	template_id = get_template_id(TEMPLATE_SALES_INVOICE, f"Sales Invoice: {doc.name}")
+	if not template_id:
+		return
+
 	customer_name = frappe.db.get_value("Customer", doc.customer, "customer_name") or doc.customer
 
 	template_params = {
@@ -44,7 +48,7 @@ def _send_invoice_message(doc):
 		sales_order,
 		doc.customer,
 		f"{doc.name}-Sale-Invoice-Generated-Message",
-		TEMPLATE_SALES_INVOICE,
+		template_id,
 		template_params,
 	)
 	post_ticket_system_message(

@@ -6,7 +6,7 @@ from frappe import _
 
 from spectrum_ps.chat.sender_roles import staff_role, with_role
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
-from spectrum_ps.config.twilio_templates import TEMPLATE_REACH_OUT_MESSAGE
+from spectrum_ps.config.twilio_templates import TEMPLATE_REACH_OUT_MESSAGE, get_template_id
 from spectrum_ps.context_managers import as_user
 from spectrum_ps.integrations.twilio import send_whatsapp_message, send_whatsapp_template_message
 from spectrum_ps.logger import get_logger, log_error
@@ -110,6 +110,9 @@ def reach_out_template(
 
 	An attachment is not in the template; it is held and sent when the customer taps continue.
 	WhatsApp templates cannot carry a location pin, so a location goes as its map link.
+	The template ID comes from Spectrum PS Ticket Settings. It is only needed when the window turns
+	out to be closed, so an empty one is not logged here but when the fallback is needed (see
+	`send_message_with_fallback`).
 	"""
 	if file_url:
 		sent = _("sent an image") if is_image(file_url) else _("sent a file")
@@ -119,7 +122,7 @@ def reach_out_template(
 		text = f"{text} ({shared})" if text else shared
 
 	return {
-		"content_sid": TEMPLATE_REACH_OUT_MESSAGE,
+		"content_sid": get_template_id(TEMPLATE_REACH_OUT_MESSAGE, log_missing=False),
 		"content_variables": {
 			"agent_name": sender_label,
 			"agent_message": text or "",

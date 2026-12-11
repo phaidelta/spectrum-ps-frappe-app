@@ -6,6 +6,8 @@ from twilio.base.exceptions import TwilioRestException
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 
+from spectrum_ps.logger import log_error
+
 from .config import require_setting
 
 TWILIO_ERROR_OUTSIDE_CSW = 63016
@@ -66,7 +68,7 @@ def send_message_with_fallback(
 			)
 			print(f"Free-form message sent successfully! SID: {message.sid}")
 			return message
-		elif template is not None:
+		elif template is not None and template.get("content_sid"):
 			print("Attempting to send template message %s..." % template)
 			return send_template_message(client, from_whatsapp, to_number, template)
 		else:
@@ -74,7 +76,7 @@ def send_message_with_fallback(
 	except TwilioRestException as e:
 		# Error 63016 means the 24-hour window is closed
 		if e.code == TWILIO_ERROR_OUTSIDE_CSW:
-			if template is not None:
+			if template is not None and template.get("content_sid"):
 				print("24-hour window closed. Falling back to template message...")
 
 				sent_message = send_template_message(client, from_whatsapp, to_number, template)
@@ -83,6 +85,14 @@ def send_message_with_fallback(
 				return sent_message
 			else:
 				print("24-hour window closed, but not fallback Template sid provided. Skipping message...")
+				if template is not None:
+					# The caller wanted the reach-out template, but its ID is empty in Ticket Settings
+					log_error(
+						title="WhatsApp template not configured: Reach out message",
+						message="The 24-hour window is closed and no reach-out template ID is set in "
+						"Spectrum PS Ticket Settings, so this message was not delivered.\n"
+						f"To: {to_number}",
+					)
 				return
 		else:
 			# Raise any other Twilio exceptions (e.g., authentication, invalid numbers)
