@@ -2,7 +2,7 @@ import frappe
 from frappe import _
 from frappe.utils import fmt_money
 
-from spectrum_ps.config import TEMPLATE_PAYMENT_RECEIVED
+from spectrum_ps.config import TEMPLATE_PAYMENT_RECEIVED, get_template_id
 from spectrum_ps.logger import log_error
 from spectrum_ps.utils import (
 	enqueue_outbound_sales_order_whatsapp_template,
@@ -52,12 +52,8 @@ def _send_payment_message(doc):
 		frappe.log(f"Payment Entry `{doc.name}` is not linked to a Sales Order; skipping customer message")
 		return
 
-	if not TEMPLATE_PAYMENT_RECEIVED:
-		log_error(
-			title="WhatsApp payment message: template not configured",
-			message=f"Set TEMPLATE_PAYMENT_RECEIVED in spectrum_ps/config/twilio_templates.py\n"
-			f"Payment Entry: {doc.name}",
-		)
+	template_id = get_template_id(TEMPLATE_PAYMENT_RECEIVED, f"Payment Entry: {doc.name}")
+	if not template_id:
 		return
 
 	customer_name = frappe.db.get_value("Customer", doc.party, "customer_name") or doc.party
@@ -67,7 +63,7 @@ def _send_payment_message(doc):
 		sales_order,
 		doc.party,
 		f"{doc.name}-Payment-Received-Message",
-		TEMPLATE_PAYMENT_RECEIVED,
+		template_id,
 		{
 			"customer_name": customer_name,
 			"amount": amount,

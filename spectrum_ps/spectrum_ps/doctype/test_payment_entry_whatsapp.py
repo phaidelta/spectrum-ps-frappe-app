@@ -27,7 +27,7 @@ class TestPaymentEntryWhatsApp(IntegrationTestCase):
 			return "Ann Lee"
 
 		with (
-			patch.object(payment_entry, "TEMPLATE_PAYMENT_RECEIVED", template),
+			patch.object(payment_entry.frappe.db, "get_single_value", return_value=template),
 			patch.object(payment_entry.frappe.db, "get_value", side_effect=get_value),
 			patch.object(payment_entry, "fmt_money", return_value="$ 150.00"),
 			patch.object(payment_entry, "get_document_pdf_link", return_value="https://x/pdf"),

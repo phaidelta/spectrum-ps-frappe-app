@@ -18,6 +18,7 @@ from spectrum_ps.config import (
 	TEMPLATE_REALTOR_ORDER_GREETINGS,
 	TEMPLATE_REALTOR_TECHNICIAN_ASSIGNMENT_ACCEPTED,
 	TEMPLATE_TECHNICIAN_ASSIGNMENT_ACCEPTED,
+	get_template_id,
 )
 from spectrum_ps.config.action_users import SYSTEM_MANAGER_USER
 from spectrum_ps.config.logic_config import (
@@ -73,25 +74,53 @@ def _template_for_party(
 
 def _enqueue_template_to_parties(
 	doc,
+	template: str,
+	message_id: str,
+	content_variables: dict,
+	event_label: str | None = None,
+	realtor_template: str | None = None,
+):
+	"""Queue a WhatsApp template to the Sales Order's customer and each linked realtor.
+
+	`template` and `realtor_template` name the Spectrum PS Ticket Settings fields that hold the Twilio
+	template IDs (see `get_template_id`); see `_send_template_to_parties` for the rest.
+	"""
+	context = f"Sales Order: {doc.name}"
+	_send_template_to_parties(
+		doc,
+		get_template_id(template, context),
+		message_id,
+		content_variables,
+		event_label=event_label,
+		realtor_template_id=get_template_id(realtor_template, context) if realtor_template else None,
+	)
+
+
+def _send_template_to_parties(
+	doc,
 	template_id: str,
 	message_id: str,
 	content_variables: dict,
 	event_label: str | None = None,
 	realtor_template_id: str | None = None,
 ):
-	"""Queue a WhatsApp template to the Sales Order's customer and each linked realtor.
+	"""Queue the WhatsApp template `template_id` (or `realtor_template_id` for a realtor) to each party.
 
-	The name variables are filled in per recipient (see `_template_for_party`). With `event_label`, a
-	System message in the ticket channel notes who is being sent that notification.
+	The name variables are filled in per recipient (see `_template_for_party`). A party whose template
+	is not configured is skipped (`get_template_id` has logged it). With `event_label`, a System message
+	in the ticket channel notes who is being sent that notification.
 	"""
 	parties = get_sales_order_parties(doc)
 	customer_name = doc.get("customer_name") or (
 		_get_party_name("Customer", doc.customer) if doc.get("customer") else ""
 	)
+	sent_to = []
 	for party_doctype, party in parties:
 		party_template_id, name_variables = _template_for_party(
 			party_doctype, party, template_id, realtor_template_id, customer_name
 		)
+		if not party_template_id:
+			continue
 		enqueue_outbound_sales_order_whatsapp_template(
 			doc.name,
 			party,
@@ -100,9 +129,10 @@ def _enqueue_template_to_parties(
 			content_variables={**content_variables, **name_variables},
 			party_doctype=party_doctype,
 		)
+		sent_to.append((party_doctype, party))
 
-	if event_label and parties:
-		post_whatsapp_notification_note(doc, event_label, parties)
+	if event_label and sent_to:
+		post_whatsapp_notification_note(doc, event_label, sent_to)
 
 
 def post_whatsapp_notification_note(doc, event_label: str, parties: list[tuple[str, str]]):
@@ -126,8 +156,8 @@ def handle_completed(doc):
 
 	_enqueue_template_to_parties(
 		doc,
-		template_id=TEMPLATE_ORDER_COMPLETE,
-		realtor_template_id=TEMPLATE_REALTOR_ORDER_COMPLETE,
+		template=TEMPLATE_ORDER_COMPLETE,
+		realtor_template=TEMPLATE_REALTOR_ORDER_COMPLETE,
 		message_id=f"{doc.name}-Sale-Order-Completion-Message",
 		content_variables={"order_id": doc.name},
 		event_label=_("Ticket completed"),
@@ -183,8 +213,8 @@ def handle_accepted(doc):
 
 	_enqueue_template_to_parties(
 		doc,
-		template_id=TEMPLATE_TECHNICIAN_ASSIGNMENT_ACCEPTED,
-		realtor_template_id=TEMPLATE_REALTOR_TECHNICIAN_ASSIGNMENT_ACCEPTED,
+		template=TEMPLATE_TECHNICIAN_ASSIGNMENT_ACCEPTED,
+		realtor_template=TEMPLATE_REALTOR_TECHNICIAN_ASSIGNMENT_ACCEPTED,
 		# Per technician, so a reassigned technician accepting is announced too
 		message_id=f"{doc.name}-Sale-Order-Assignment-Message-{technician}",
 		content_variables={
@@ -377,8 +407,8 @@ def handle_sales_order_create(doc, method=None):
 	frappe.log("Sending welcome message to customer and realtors...")
 	_enqueue_template_to_parties(
 		doc,
-		template_id=TEMPLATE_ORDER_GREETINGS,
-		realtor_template_id=TEMPLATE_REALTOR_ORDER_GREETINGS,
+		template=TEMPLATE_ORDER_GREETINGS,
+		realtor_template=TEMPLATE_REALTOR_ORDER_GREETINGS,
 		message_id=f"{doc.name}-welcome-message",
 		content_variables={
 			"order_id": doc.name,

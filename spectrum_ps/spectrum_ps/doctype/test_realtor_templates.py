@@ -36,7 +36,7 @@ class TestRealtorTemplates(IntegrationTestCase):
 			patch.object(sales_order, "post_whatsapp_notification_note"),
 			patch.object(sales_order, "enqueue_outbound_sales_order_whatsapp_template") as enqueue,
 		):
-			sales_order._enqueue_template_to_parties(
+			sales_order._send_template_to_parties(
 				doc, "HX-CUSTOMER", "msg", {"order_id": "TKT-1"}, realtor_template_id="HX-REALTOR"
 			)
 

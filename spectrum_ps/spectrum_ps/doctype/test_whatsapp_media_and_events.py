@@ -356,6 +356,7 @@ class TestEventNotifications(IntegrationTestCase):
 		)
 		with (
 			patch.object(sales_invoice.frappe.db, "get_value", return_value="Ann Lee"),
+			patch.object(sales_invoice, "get_template_id", return_value="HXINV"),
 			patch.object(sales_invoice, "get_document_pdf_link", return_value="https://x/pdf"),
 			patch.object(sales_invoice, "enqueue_outbound_sales_order_whatsapp_template") as enqueue,
 			patch.object(sales_invoice, "post_ticket_system_message") as note,
@@ -366,8 +367,24 @@ class TestEventNotifications(IntegrationTestCase):
 		self.assertEqual(args[0], "TKT-0001")
 		self.assertEqual(args[1], "CUST-0001")
 		self.assertEqual(args[4]["customer_name"], "Ann Lee")
+		self.assertEqual(args[3], "HXINV")
 		self.assertEqual(args[4]["invoice_download_link"], "https://x/pdf")
 		self.assertIn("Ann Lee (Customer)", note.call_args.args[1])
+
+	def test_invoice_message_is_skipped_without_a_template(self):
+		doc = SimpleNamespace(
+			name="ACC-SINV-0001", customer="CUST-0001", items=[frappe._dict(sales_order="TKT-0001")]
+		)
+		with (
+			patch.object(sales_invoice, "get_template_id", return_value="") as get_template_id,
+			patch.object(sales_invoice, "enqueue_outbound_sales_order_whatsapp_template") as enqueue,
+			patch.object(sales_invoice, "post_ticket_system_message") as note,
+		):
+			sales_invoice._send_invoice_message(doc)
+
+		get_template_id.assert_called_once()
+		self.assertFalse(enqueue.called)
+		self.assertFalse(note.called)
 
 	def test_accepted_message_names_the_latest_technician_and_is_per_technician(self):
 		doc = frappe._dict(name="TKT-0001")
@@ -399,7 +416,7 @@ class TestEventNotifications(IntegrationTestCase):
 			patch.object(sales_order, "enqueue_outbound_sales_order_whatsapp_template") as enqueue,
 			patch.object(sales_order, "post_ticket_system_message") as note,
 		):
-			sales_order._enqueue_template_to_parties(doc, "HX1", "MID", {}, event_label="Ticket completed")
+			sales_order._send_template_to_parties(doc, "HX1", "MID", {}, event_label="Ticket completed")
 
 		self.assertEqual(
 			[(c.kwargs["party_doctype"], c.args[1]) for c in enqueue.call_args_list],
