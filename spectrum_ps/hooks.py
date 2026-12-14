@@ -474,7 +474,8 @@ fixtures = [
 # Request Events
 # ----------------
 # before_request = ["spectrum_ps.utils.before_request"]
-# after_request = ["spectrum_ps.utils.after_request"]
+# Log API calls that fail with a 4xx error (Frappe logs only 5xx); see request_logging.py
+after_request = ["spectrum_ps.request_logging.after_request"]
 
 # Job Events
 # ----------
