@@ -127,4 +127,6 @@ class TestMoveTicketToPaid(IntegrationTestCase):
 				patch.object(ticket_payment, "_get_ticket_invoices", return_value=invoices),
 				patch.object(ticket_payment.frappe, "get_all", return_value=outstanding),
 			):
+				import inspect, sys
+				print("DIAG", ticket_payment.frappe is frappe, sys.modules["frappe"] is frappe, ticket_payment.frappe.get_all, ticket_payment.flt, ticket_payment.is_ticket_fully_paid, inspect.getsourcefile(ticket_payment.is_ticket_fully_paid), ticket_payment.is_ticket_fully_paid.__globals__["frappe"] is frappe, ticket_payment.is_ticket_fully_paid.__globals__["frappe"].get_all, sys.modules[ticket_payment.__name__] is ticket_payment, ticket_payment._get_ticket_invoices("x"), flush=True)
 				self.assertEqual(ticket_payment.is_ticket_fully_paid("TKT-0001"), expected)
