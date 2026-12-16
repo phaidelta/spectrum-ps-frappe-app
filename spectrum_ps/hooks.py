@@ -244,6 +244,9 @@ doc_events = {
 		"after_insert": "spectrum_ps.spectrum_ps.doc_events.raven_user.add_to_workspace",
 		"on_trash": "spectrum_ps.spectrum_ps.doc_events.raven_user.remove_from_workspace",
 	},
+    "Notification Log": {
+        "before_insert": "spectrum_ps.spectrum_ps.notification.set_technician_redirect_link"
+	}
 }
 
 
