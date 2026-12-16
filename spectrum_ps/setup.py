@@ -37,6 +37,7 @@ def run_setup():
 	setup_item_group_root()
 	setup_sales_order_naming()
 	grant_companion_roles_to_system_managers()
+	update_company_letter_head()
 
 
 def setup_raven_workspace():
@@ -115,3 +116,104 @@ def setup_notification_subject_length():
 	)
 	frappe.clear_cache(doctype="Notification")
 	frappe.db.updatedb("Notification")
+
+def update_company_letter_head():
+	letter_head_name = "Company Letterhead - Grey"
+
+	html = """
+	<div class="letter-head">
+	<table class="letterhead-container" style="width: 100%">
+		<tbody>
+			<tr>
+				<td class="logo-address">
+
+					<!--<div class="company-name">{{ doc.company }}</div>-->
+
+					<div class="logo" style="width: 100px;">
+						<img src="{{ frappe.utils.get_url('/files/SPS-SmallLogo.png') }}">
+					</div>
+
+					<div class="company-address">
+						{% if doc.company_address %}
+							{% set company_address = frappe.db.get_value(
+								"Address", doc.company_address,
+								["address_line1", "address_line2", "city", "state", "pincode", "country"],
+								as_dict=True
+							) %}
+						{% elif doc.billing_address %}
+							{% set company_address = frappe.db.get_value(
+								"Address", doc.billing_address,
+								["address_line1", "address_line2", "city", "state", "pincode", "country"],
+								as_dict=True
+							) %}
+						{% endif %}
+
+						{% if company_address %}
+							{{ company_address.address_line1 or "" }}<br>
+							{% if company_address.address_line2 %}
+								{{ company_address.address_line2 }}<br>
+							{% endif %}
+							{{ company_address.city or "" }},
+							{{ company_address.state or "" }}
+							{{ company_address.pincode or "" }},
+							{{ company_address.country or "" }}<br>
+						{% endif %}
+					</div>
+				</td>
+
+				<td style="vertical-align: top">
+					<div style="text-align: right">
+						<div class="invoice-title">{{ doc.doctype }}</div>
+						<div class="invoice-number">{{ doc.name }}</div>
+						<br>
+					</div>
+
+					<div style="text-align: left; float: right" class="other-details">
+						{% set company_details = frappe.db.get_value(
+							"Company", doc.company,
+							["website", "email", "phone_no"],
+							as_dict=True
+						) %}
+
+						{% if company_details.website %}
+							<div>
+								<span class="contact-title">{{ _("Website:") }}</span>
+								<span class="contact-value">{{ company_details.website }}</span>
+							</div>
+						{% endif %}
+
+						{% if company_details.email %}
+							<div>
+								<span class="contact-title">{{ _("Email:") }}</span>
+								<span class="contact-value">{{ company_details.email }}</span>
+							</div>
+						{% endif %}
+
+						{% if company_details.phone_no %}
+							<div>
+								<span class="contact-title">{{ _("Contact:") }}</span>
+								<span class="contact-value">{{ company_details.phone_no }}</span>
+							</div>
+						{% endif %}
+					</div>
+				</td>
+			</tr>
+		</tbody>
+	</table>
+</div>
+"""
+
+	if frappe.db.exists("Letter Head", letter_head_name):
+		letter_head = frappe.get_doc("Letter Head", letter_head_name)
+	else:
+		letter_head = frappe.new_doc("Letter Head")
+		letter_head.letter_head_name = letter_head_name
+
+	if letter_head.content != html:
+		letter_head.content = html
+		letter_head.is_default = 1
+
+		# if letter_head.meta.has_field("letter_head_for"):
+		# 	letter_head.letter_head_for = "Doctype"
+
+		letter_head.save(ignore_permissions=True)
