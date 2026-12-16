@@ -3,6 +3,7 @@ import frappe
 from frappe.utils import get_url, get_url_to_form
 
 def get_technician_app_url(doc):
+    frappe.logger.info("Fetching Technician redirect url")
     return "/technician-redirect"
 
 
@@ -27,3 +28,4 @@ def set_technician_redirect_link(doc, method=None):
     # if is_frappe_url:
 
     doc.link = get_technician_app_url(doc)
+    frappe.logger.info("document link url is updated to technician redirect")
