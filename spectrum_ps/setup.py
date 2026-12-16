@@ -117,6 +117,7 @@ def setup_notification_subject_length():
 	frappe.clear_cache(doctype="Notification")
 	frappe.db.updatedb("Notification")
 
+
 def update_company_letter_head():
 	letter_head_name = "Company Letterhead - Grey"
 
