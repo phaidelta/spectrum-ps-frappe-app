@@ -735,6 +735,16 @@ Realtor` and `Sales Order Completed - Realtor` send realtor-worded emails to the
 (`custom_other_linked_customers`), which is the email given for that order.
 Invoices and payment confirmations go to the customer only.
 
+The email Notifications leave `sender` and `sender_email` empty, so Frappe
+sends them from the site's Email Account marked "Default Outgoing" (its name
+and email address become the From). The logged-in user doesn't change the
+sender. The Reply-To is that account's "Reply-To" addresses if any are set,
+otherwise the From address, and it's left out when the account has
+"Add Reply-To header" turned off. To change the sender or Reply-To, edit the
+default outgoing Email Account on each site. Don't set them in the fixtures:
+migrate re-imports the fixtures with force and would overwrite them. A site
+with no default outgoing Email Account sends no notification emails.
+
 `Sales Order Aging` is a `Days After` Notification (3 days after `creation`)
 that emails users with the `System Manager` and `Administrator` roles when a
 ticket is still unassigned. Frappe's daily scheduler job
