@@ -131,7 +131,7 @@ def update_company_letter_head():
 					<!--<div class="company-name">{{ doc.company }}</div>-->
 
 					<div class="logo" style="width: 100px;">
-						<img src="{{ frappe.utils.get_url('/files/SPS-SmallLogo.png') }}">
+						<img src="{{ frappe.utils.get_url('/files/Spectrum PS Logo.jpeg') }}">
 					</div>
 
 					<div class="company-address">
