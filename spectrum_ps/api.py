@@ -32,7 +32,7 @@ from spectrum_ps.whatsapp_media import get_file_for_media_token
 
 from .config import ALLOWED_PROVIDERS, INACTIVE_TICKET_STATUSES
 from .exceptions import NoActiveSalesOrdersException, NonExistentCustomerError
-from .integrations.twilio import validate_webhook_signature
+from .integrations.twilio import check_webhook_signature
 from .logger import get_logger
 
 if TYPE_CHECKING:
@@ -666,7 +666,28 @@ def create_sales_order(
 	return so.as_dict()
 
 
-# nosemgrep: frappe-semgrep-rules.rules.security.guest-whitelisted-method -- Twilio webhook; authenticity enforced by validate_webhook_signature below
+def _log_rejected_webhook(signature_check):
+	"""Write a rejected Twilio webhook call to the Error Log, with why and which URLs were tried.
+
+	The request is rolled back after the PermissionError, so the Error Log is inserted deferred
+	(Frappe writes it shortly after). Never logs the auth token, signature or message values.
+	"""
+	lines = [signature_check.reason, ""]
+	for label, value in signature_check.details.items():
+		if isinstance(value, dict):
+			value = ", ".join(f"{k}: {v or '(none)'}" for k, v in value.items())
+		elif isinstance(value, list):
+			value = ", ".join(value) or "(none)"
+		lines.append(f"{label}: {value}")
+	try:
+		log_error(title="Twilio webhook rejected", message="\n".join(lines), defer_insert=True)
+	except Exception:
+		logger.exception("Could not log rejected Twilio webhook: %s", signature_check.reason)
+	# The generic API error logger need not log this request again
+	frappe.flags.spectrum_ps_api_error_logged = True
+
+
+# nosemgrep: frappe-semgrep-rules.rules.security.guest-whitelisted-method -- Twilio webhook; authenticity enforced by check_webhook_signature below
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def whatsapp_webhook(*args, **kwargs):
 	"""Receive Twilio WhatsApp messages and route them to the customer's Raven channel."""
@@ -674,8 +695,18 @@ def whatsapp_webhook(*args, **kwargs):
 	request_url = getattr(frappe.request, "url", "") if frappe.request else ""
 	form = frappe.form_dict or {}
 
-	if not validate_webhook_signature(request_url, form):
+	signature_check = check_webhook_signature(form, request_url)
+	if not signature_check.valid:
+		_log_rejected_webhook(signature_check)
 		frappe.throw(_("Invalid Twilio signature"), frappe.PermissionError)
+	if (
+		signature_check.matched_url
+		and signature_check.matched_url != signature_check.details["URLs tried"][0]
+	):
+		logger.warning(
+			"Twilio webhook signature matched %s only; a proxy in front is not passing X-Forwarded-Proto",
+			signature_check.matched_url,
+		)
 
 	sender = (form.get("From") or "").strip()
 	# profile_name = (form.get("ProfileName") or sender).strip()

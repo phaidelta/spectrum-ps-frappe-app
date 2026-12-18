@@ -35,7 +35,7 @@ def log_error(title=None, message=None, reference_doctype=None, reference_name=N
 		"%s%s (Error Log %s)\n%s",
 		getattr(error_log, "method", None) or title,
 		reference,
-		getattr(error_log, "name", None) or "not saved",
+		getattr(error_log, "name", None) or ("queued" if kwargs.get("defer_insert") else "not saved"),
 		getattr(error_log, "error", None) or message or "",
 	)
 	return error_log

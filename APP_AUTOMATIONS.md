@@ -542,6 +542,19 @@ active order they are a party to); the first one with an active order is the
 sender. It makes sure their Raven Bot is in that order's channel and posts the
 message through that bot. The inbound queue row records the sender's doctype.
 
+- The `X-Twilio-Signature` is checked first (skipped in `developer_mode`)
+  with `twilio_auth_token` from site config, which must be the Auth Token of
+  the Twilio account that owns the WhatsApp number (a sub-account has its
+  own). The signed URL is rebuilt from `X-Forwarded-Proto`, then
+  `X-Forwarded-Host` or `Host`, plus the path and query string; the same URL
+  with the other scheme (http/https) is tried too, so a TLS proxy that does not
+  send `X-Forwarded-Proto` still works (a warning goes to `spectrum_ps.log`).
+- A rejected call returns 403 "Invalid Twilio signature" and writes an Error
+  Log "Twilio webhook rejected" (deferred, since the request rolls back) with
+  the reason, the URLs tried, the proxy headers, the request's `AccountSid`
+  against the site's `twilio_account_sid`, and the parameter names. It never
+  holds the token, the signature or the message's values.
+
 - A message with neither text, attachments nor a location is ignored.
 - Reactions never reach the webhook (Twilio does not forward them), and
   WhatsApp does not offer live location to business accounts.
@@ -587,6 +600,23 @@ message through that bot. The inbound queue row records the sender's doctype.
   for `Accepted`; the technician is left out while the ticket is `New`,
   `Assigned` or `Cancelled`, since customers are only told about the technician
   once they accept. The wording is in `config/free_form_messages.py`.
+
+## Failed API Call Logging
+
+Frappe writes an Error Log only for 5xx errors, so a 4xx (PermissionError,
+ValidationError...) from a whitelisted method used to leave just a status line
+in the web log. The `after_request` hook `request_logging.after_request` logs
+every `/api/` response with a 4xx status: the method, status, exception type,
+messages, traceback when the response has one, user and client IP.
+
+- Guest calls to this app's methods (`/api/method/spectrum_ps.*`, e.g. the
+  WhatsApp webhook, Contact Us) get an Error Log "API call failed: <method>
+  (<exception>)", inserted deferred because the request was rolled back. 404
+  and 429 go to the file only.
+- Everything else (signed-in users, who see the message in the UI, and other
+  apps' methods) goes to `spectrum_ps.log` only.
+- A request whose method already logged its failure sets
+  `frappe.flags.spectrum_ps_api_error_logged` and is not logged again.
 
 ## Sales Order Creation API
 
