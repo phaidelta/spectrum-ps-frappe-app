@@ -1,4 +1,3 @@
-from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import frappe
@@ -22,8 +21,7 @@ class TestShortLinks(IntegrationTestCase):
 
 	def _open(self, path):
 		set_request(method="GET", path=path)
-		# Only the HTML to PDF step is replaced, so Frappe's print permission checks still run
-		with self.set_user("Guest"), patch("frappe.utils.pdf.get_pdf", return_value=b"%PDF-test"):
+		with self.set_user("Guest"):
 			return get_response()
 
 	def test_link_is_short_and_opens_the_pdf_without_a_login(self):
@@ -34,7 +32,7 @@ class TestShortLinks(IntegrationTestCase):
 		response = self._open(path)
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(response.mimetype, "application/pdf")
-		self.assertEqual(response.data, b"%PDF-test")
+		self.assertTrue(response.data.startswith(b"%PDF-"))
 		self.assertFalse(frappe.flags.ignore_print_permissions)
 
 	def test_no_expiry_by_default(self):
