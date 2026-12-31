@@ -1,5 +1,6 @@
 import json
 import mimetypes
+from copy import deepcopy
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlsplit
 
@@ -26,6 +27,7 @@ from spectrum_ps.customer_bot import (
 from spectrum_ps.logger import log_error
 from spectrum_ps.spectrum_ps.doc_events.raven_message import relay_whatsapp_message_to_parties
 from spectrum_ps.spectrum_ps.doc_events.sales_order import add_party_bot_to_channel
+from spectrum_ps.transactions import run_one_at_a_time
 from spectrum_ps.utils import normalize_phone
 from spectrum_ps.whatsapp_context import get_inbound_location, get_inbound_reply, location_plain_text
 from spectrum_ps.whatsapp_media import get_file_for_media_token
@@ -607,6 +609,36 @@ def create_sales_order(
 
 	_require(order, "order_type", "items", label="order")
 
+	# Orders placed at the same moment take turns; otherwise all but one fail on the naming series
+	return run_one_at_a_time(
+		"Sales Order",
+		_create_sales_order,
+		customer=customer,
+		customer_details=customer_details,
+		customer_address=customer_address,
+		custom_address=custom_address,
+		realtor=realtor,
+		order=order,
+		transaction_date=transaction_date,
+		delivery_date=delivery_date,
+	)
+
+
+def _create_sales_order(
+	*,
+	customer: str | None,
+	customer_details: dict,
+	customer_address: str | None,
+	custom_address: dict,
+	realtor: str | dict | list | None,
+	order: dict,
+	transaction_date: str | None,
+	delivery_date: str | None,
+) -> dict:
+	"""Create everything for one order.
+
+	May be called again after a rollback, so it leaves its arguments as they are.
+	"""
 	if not customer:
 		if not customer_details:
 			frappe.throw(_("Either customer or customer_details is required"))
@@ -657,7 +689,7 @@ def create_sales_order(
 			"customer_address": customer_address,
 			"transaction_date": transaction_date,
 			"delivery_date": delivery_date,
-			"items": order["items"],
+			"items": deepcopy(order["items"]),
 			"custom_other_linked_customers": realtors,
 			**({"contact_email": order_email} if order_email else {}),
 		}

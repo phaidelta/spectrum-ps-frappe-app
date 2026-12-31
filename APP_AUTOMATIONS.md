@@ -614,6 +614,17 @@ creation that used to live in the FastAPI service (spectrum-ps-api), which now
 calls it. Everything runs in one request, so a failure rolls back the Customer,
 Address and Sales Order together.
 
+Orders placed at the same moment take turns (`transactions.run_one_at_a_time`):
+each waits until the one before it is committed, about half a second per order.
+Without this, MariaDB 11.6.2 and newer fails all but one of them with "Record has
+changed since last read in table 'tabSeries'". It also means that the same new
+customer sent twice at once is created once; the second request gets the
+"already exists" error. If the database still ends an order's transaction because
+of a deadlock with another kind of request, the order is tried again, up to 3
+times in total. Notifications and WhatsApp messages are queued on commit, so a
+retry does not send them twice. Sales Orders inserted in other ways (the admin
+UI, the desk) do not take turns.
+
 - Uses `customer` if given, otherwise creates one from `customer_details`.
   Phone numbers are normalised; an existing Customer with that mobile number
   (normalised or as sent) is an error. Only `customer_name`, `customer_type`,
