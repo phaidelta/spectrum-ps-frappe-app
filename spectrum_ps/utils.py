@@ -1,10 +1,9 @@
 import re
-from urllib.parse import urlencode
 
 import frappe
-from frappe.utils import get_url
 
 from spectrum_ps.logger import log_error
+from spectrum_ps.short_links import create_pdf_short_link
 
 
 def get_doc_or_none(*args, **kwargs):
@@ -82,13 +81,8 @@ def enqueue_outbound_sales_order_whatsapp_template(
 
 
 def get_document_pdf_link(doc) -> str:
-	"""Link to a document's PDF that opens without logging in.
-
-	Uses a Frappe Document Share Key, which `download_pdf` accepts as `key`. The key expires after the
-	System Settings "Document Share Key Expiry" (90 days by default).
-	"""
-	params = urlencode({"doctype": doc.doctype, "name": doc.name, "key": doc.get_document_share_key()})
-	return get_url(f"/api/method/frappe.utils.print_format.download_pdf?{params}")
+	"""Short link to a document's PDF that opens without logging in (see `spectrum_ps.short_links`)."""
+	return create_pdf_short_link(doc.doctype, doc.name)
 
 
 def post_ticket_system_message(sales_order_name: str, text: str, event: str | None = None):
