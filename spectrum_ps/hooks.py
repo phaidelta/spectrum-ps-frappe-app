@@ -159,6 +159,9 @@ after_migrate = "spectrum_ps.setup.after_migrate"
 # Short links sent on WhatsApp: /d/<code>
 page_renderer = ["spectrum_ps.short_links.ShortLinkRenderer"]
 
+# A sent link must not stop its invoice or payment from being cancelled or deleted
+ignore_links_on_delete = ["Short Link"]
+
 extend_doctype_class = {
 	"Email Queue": ["spectrum_ps.overrides.email_queue.SpectrumEmailQueue"],
 }

@@ -432,11 +432,10 @@ fields have no defaults and are not mandatory.
 
 - Skip return invoices. Otherwise, find the first invoice item linked to a
   Sales Order and queue the WhatsApp invoice template to the invoice's Customer
-  (by Customer ID) with a PDF download link that opens without a login. The
-  link carries a Frappe Document Share Key, which expires after System Settings
-  "Document Share Key Expiry" (90 days by default). It is sent as a short link
-  (see "Short Links"). Realtors are not sent invoices. If no item references a
-  Sales Order, log and skip. While the invoice template ID is empty, log an error and skip.
+  (by Customer ID) with a PDF download link that opens without a login (see
+  "Short Links"). Realtors are not sent invoices. If no item references a
+  Sales Order, log and skip. While the invoice template ID is empty, log an
+  error and skip.
 - Post a System message in the ticket channel noting the WhatsApp notification
   and its recipient.
 - Errors while preparing/queuing the message are caught and written to the
@@ -453,7 +452,7 @@ after the Paid-ticket check in "Payments and Paid Tickets".
 - Queue the payment received WhatsApp template to the paying Customer
   with `customer_name`, `amount` (formatted in the paid-from currency),
   `order_id` and `payment_link`, a PDF link to the Payment Entry that opens
-  without a login (Document Share Key, sent as a short link). Realtors are
+  without a login (see "Short Links"). Realtors are
   not sent payments. While the template ID is empty, log an error and skip.
 - Post a System message in the ticket channel noting the WhatsApp notification
   and its recipient.
@@ -474,18 +473,22 @@ after the Paid-ticket check in "Payments and Paid Tickets".
 ## Short Links
 
 PDF links sent on WhatsApp (invoices and payments) look like
-`https://<site>/d/<code>`. `spectrum_ps.short_links.create_short_link` inserts a
-`Short Link` document whose name is the code (12 random lowercase letters and
-digits) and whose `target` is the long path on this site.
+`https://<site>/d/<code>`. `spectrum_ps.short_links.create_pdf_short_link`
+inserts a `Short Link` document whose name is the code (12 random lowercase
+letters and digits), with the document it opens and `expires_on`.
 
-- `spectrum_ps.short_links.ShortLinkRenderer` (the `page_renderer` hook) answers
-  `/d/<code>` with a temporary redirect to `target`. Unknown codes get the normal
-  404 page.
-- Targets on other websites are refused.
-- The short link has no expiry of its own. The Document Share Key in its target
-  still decides how long the PDF opens. Deleting the `Short Link` stops the short
-  link at once.
-- Long links sent before this change keep working until their key expires.
+- Expiry comes from "PDF link expiry (minutes)" (`pdf_link_expiry_minutes`) in
+  `Spectrum PS Ticket Settings`, also on the admin app's Settings page. 0, the
+  default, means no expiry. It is read when a link is created, so a change does
+  not affect links already sent.
+- `spectrum_ps.short_links.ShortLinkRenderer` (the `page_renderer` hook) serves
+  the PDF at `/d/<code>` itself, without a redirect, so no longer-lived URL is
+  exposed. Expired links get a "Link Expired" page (410), unknown codes the
+  normal 404 page.
+- To stop one link, delete its `Short Link`.
+- A `Short Link` does not block cancelling or deleting its document.
+- Long links sent before short links existed carry a Frappe Document Share Key
+  and keep working until that expires.
 
 ## Failed Email Alerts
 

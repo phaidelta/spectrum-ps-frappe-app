@@ -5,17 +5,36 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
-  "target"
+  "reference_doctype",
+  "reference_name",
+  "expires_on"
  ],
  "fields": [
   {
-   "description": "Path on this site that the short link /d/&lt;name&gt; redirects to",
-   "fieldname": "target",
-   "fieldtype": "Small Text",
+   "fieldname": "reference_doctype",
+   "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Target",
+   "label": "Document Type",
+   "options": "DocType",
    "read_only": 1,
    "reqd": 1
+  },
+  {
+   "fieldname": "reference_name",
+   "fieldtype": "Dynamic Link",
+   "in_list_view": 1,
+   "label": "Document",
+   "options": "reference_doctype",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "description": "Empty: never expires",
+   "fieldname": "expires_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Expires On",
+   "read_only": 1
   }
  ],
  "in_create": 1,
