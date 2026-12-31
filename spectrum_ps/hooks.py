@@ -156,6 +156,9 @@ after_migrate = "spectrum_ps.setup.after_migrate"
 # 	}
 # }
 
+# Short links sent on WhatsApp: /d/<code>
+page_renderer = ["spectrum_ps.short_links.ShortLinkRenderer"]
+
 extend_doctype_class = {
 	"Email Queue": ["spectrum_ps.overrides.email_queue.SpectrumEmailQueue"],
 }
