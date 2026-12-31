@@ -35,11 +35,16 @@ class TestPartyRavenBots(IntegrationTestCase):
 		self.assertEqual(raven_user.enabled, 1)
 
 	def test_raven_user_of_another_bot_is_not_taken_over(self):
-		with patch.object(
-			raven_bots.frappe.db,
-			"get_value",
-			return_value=frappe._dict(name=BOT_ID, type="User", bot=None),
-		):
+		real_get_value = frappe.db.get_value
+
+		def get_value(*args, **kwargs):
+			doctype = args[0] if args else kwargs.get("doctype")
+			if doctype == "Raven User":
+				return frappe._dict(name=BOT_ID, type="User", bot=None)
+			# Frappe loads DocType metadata through here too when it is not cached yet
+			return real_get_value(*args, **kwargs)
+
+		with patch.object(raven_bots.frappe.db, "get_value", side_effect=get_value):
 			with self.assertRaises(frappe.ValidationError):
 				raven_bots.insert_party_bot(BOT_ID)
 

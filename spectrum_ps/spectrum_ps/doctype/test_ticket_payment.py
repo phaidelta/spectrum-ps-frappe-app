@@ -121,10 +121,18 @@ class TestMoveTicketToPaid(IntegrationTestCase):
 		self.assertFalse(note.called)
 
 	def test_fully_paid_needs_an_invoice_with_nothing_outstanding(self):
+		real_get_all = frappe.get_all
 		cases = [([], [], False), (["SINV-1"], [0], True), (["SINV-1", "SINV-2"], [0, 50], False)]
 		for invoices, outstanding, expected in cases:
+
+			def get_all(doctype, *args, outstanding=outstanding, **kwargs):
+				if doctype == "Sales Invoice":
+					return outstanding
+				# flt() loads System Settings through here too when it is not cached yet
+				return real_get_all(doctype, *args, **kwargs)
+
 			with (
 				patch.object(ticket_payment, "_get_ticket_invoices", return_value=invoices),
-				patch.object(ticket_payment.frappe, "get_all", return_value=outstanding),
+				patch.object(ticket_payment.frappe, "get_all", side_effect=get_all),
 			):
 				self.assertEqual(ticket_payment.is_ticket_fully_paid("TKT-0001"), expected)

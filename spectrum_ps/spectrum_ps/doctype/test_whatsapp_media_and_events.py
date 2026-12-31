@@ -137,6 +137,15 @@ class TestStaffAttachmentsToWhatsApp(IntegrationTestCase):
 
 	def test_attachment_is_held_when_window_is_closed_and_sent_after_continue(self):
 		cache = {}
+		real_get_value = frappe.db.get_value
+
+		def get_value(*args, **kwargs):
+			doctype = args[0] if args else kwargs.get("doctype")
+			if doctype == "Customer":
+				return "+15550001111"
+			# Frappe loads DocType metadata through here too when it is not cached yet
+			return real_get_value(*args, **kwargs)
+
 		with (
 			patch.object(raven_message.frappe.cache, "get_value", side_effect=cache.get),
 			patch.object(
@@ -147,7 +156,7 @@ class TestStaffAttachmentsToWhatsApp(IntegrationTestCase):
 			patch.object(
 				raven_message.frappe.cache, "delete_value", side_effect=lambda key: cache.pop(key, None)
 			),
-			patch.object(raven_message.frappe.db, "get_value", return_value="+15550001111"),
+			patch.object(raven_message.frappe.db, "get_value", side_effect=get_value),
 			patch.object(raven_message, "get_public_media_url", return_value="https://x/m?token=t"),
 			patch.object(raven_message, "send_whatsapp_message") as send,
 			patch.object(raven_message, "record_outbound_message"),
