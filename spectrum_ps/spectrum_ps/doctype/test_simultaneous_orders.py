@@ -20,19 +20,19 @@ class TestSimultaneousOrders(IntegrationTestCase):
 	def tearDown(self):
 		self._rollback_connections()
 		frappe.db.delete("Series", {"name": SERIES})
-		frappe.db.commit()
+		frappe.db.commit()  # the series row was committed, so its removal must be too; nosemgrep
 
 	def test_number_taken_by_another_request_after_this_one_started(self):
 		with self.secondary_connection():
 			getseries(SERIES, 5)
-			frappe.db.commit()
+			frappe.db.commit()  # the other request finishes; nosemgrep
 
 		with self.primary_connection():
 			# The request reads something, then another one takes the next number and finishes
 			frappe.db.sql("SELECT `current` FROM `tabSeries` WHERE `name` = %s", (SERIES,))
 			with self.secondary_connection():
 				getseries(SERIES, 5)
-				frappe.db.commit()
+				frappe.db.commit()  # the other request finishes; nosemgrep
 
 			self.assertEqual(run_one_at_a_time("Sales Order", getseries, SERIES, 5), "00003")
 
