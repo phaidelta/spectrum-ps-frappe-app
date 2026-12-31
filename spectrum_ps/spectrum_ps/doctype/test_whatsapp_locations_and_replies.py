@@ -293,6 +293,7 @@ class TestLocationDelivery(IntegrationTestCase):
 		self.assertEqual(kwargs["persistent_action"], "geo:19.0760,72.8777|1 Main St, Mumbai")
 		self.assertEqual(kwargs["body"], "Ann Lee (Customer): Spectrum Office, 1 Main St, Mumbai")
 		self.assertEqual(record.call_args.args, ("RM-1", "RLT-1", "Realtor", kwargs["body"], "SM-OUT"))
+		self.assertEqual(record.call_args.kwargs, {"sales_order": "TKT-0001"})
 
 	def test_text_delivery_is_logged_with_its_sid(self):
 		with (
@@ -305,4 +306,11 @@ class TestLocationDelivery(IntegrationTestCase):
 			raven_message.deliver_to_whatsapp("RM-1", "TKT-0001", "CUST-A", body="*Sam*:\nhi")
 
 		self.assertIsNone(send.call_args.kwargs["persistent_action"])
-		record.assert_called_once_with("RM-1", "CUST-A", "Customer", "*Sam*:\nhi", "SM-TXT")
+		record.assert_called_once_with(
+			"RM-1",
+			"CUST-A",
+			"Customer",
+			"*Sam*:\nhi",
+			"SM-TXT",
+			sales_order="TKT-0001",
+		)

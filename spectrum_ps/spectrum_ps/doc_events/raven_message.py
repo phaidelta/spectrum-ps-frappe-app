@@ -335,6 +335,15 @@ def deliver_template_message_to_whatsapp(
 		return
 
 	frappe.cache.set_value(key, sid, expires_in_sec=86400)
+	if sid:
+		record_outbound_message(
+			message_id,
+			customer,
+			party_doctype,
+			f"WhatsApp template: {template_id}",
+			sid,
+			sales_order=sales_order,
+		)
 
 
 def deliver_to_whatsapp(
@@ -409,10 +418,17 @@ def deliver_to_whatsapp(
 
 	frappe.cache.set_value(key, sid, expires_in_sec=86400)
 	if sid:
-		record_outbound_message(message_id, customer, party_doctype, body, sid)
+		record_outbound_message(message_id, customer, party_doctype, body, sid, sales_order=sales_order)
 
 
-def record_outbound_message(message_id: str, recipient: str, recipient_type: str, body: str | None, sid: str):
+def record_outbound_message(
+	message_id: str,
+	recipient: str,
+	recipient_type: str,
+	body: str | None,
+	sid: str,
+	sales_order: str | None = None,
+):
 	"""Log a message sent to WhatsApp with its Twilio SID, so a reply to it finds its Raven message."""
 	try:
 		frappe.get_doc(
@@ -424,6 +440,7 @@ def record_outbound_message(message_id: str, recipient: str, recipient_type: str
 				"status": "Sent",
 				"raven_message": message_id if frappe.db.exists("Raven Message", message_id) else None,
 				"message_sid": sid,
+				"sales_order": sales_order,
 			}
 		).insert(ignore_permissions=True)
 	except Exception:

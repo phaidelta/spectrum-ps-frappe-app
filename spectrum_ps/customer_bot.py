@@ -236,6 +236,42 @@ def get_ticket_details_message(so) -> str:
 	)
 
 
+SUPPORT_SHOW_MORE_MESSAGE = (
+	"Sorry! We could not identify the ticket for this Show More request. "
+	"Please contact support for help."
+)
+
+
+def resolve_sales_order_from_original_sid(form_data, party) -> frappe.Document | None:
+	"""Resolve the exact Sales Order referenced by an original WhatsApp message SID."""
+	original_sid = (form_data.get("OriginalRepliedMessageSid") or "").strip()
+	if not original_sid:
+		return None
+
+	sales_order_name = frappe.db.get_value(
+		"Customer Message Outbound Queue",
+		{
+			"message_sid": original_sid,
+			"recipient_type": party.doctype,
+			"recipient": party.name,
+		},
+		"sales_order",
+	)
+	if not sales_order_name:
+		return None
+
+	try:
+		return frappe.get_doc("Sales Order", sales_order_name)
+	except frappe.DoesNotExistError:
+		return None
+	except Exception:
+		log_error(
+			title="WhatsApp Show More: Sales Order could not be retrieved",
+			message=f"Original SID: {original_sid}\nSales Order: {sales_order_name}\n{frappe.get_traceback()}",
+		)
+		return None
+
+
 # Customer Bot
 def handle_incoming_message(form_data, customer) -> str | None:
 	"""Answer button taps directly. `customer` is the sender: a Customer or a Realtor document."""
@@ -243,14 +279,10 @@ def handle_incoming_message(form_data, customer) -> str | None:
 		match btn_action:
 			# The customer greeting and the realtor greeting (`realtor_greetings`) both offer "Show more"
 			case "btn_order_greet_show_more" | "btn_realtor_greet_show_more":
-				# TODO: Handle this better. For now I'm just getting the most recent SO.
-				# What we can actually do is get which message is the reply,
-				# find it in the outbound list, and use the referenced doc of that.
-				if (latest_so := get_customer_recent_so(customer)) is not None:
-					return get_ticket_details_message(latest_so)
-				else:
-					# TODO: This should not happen
-					return "Sorry! You currently don't have any active Tickets. If this is a mistake, please contact us."
+				sales_order = resolve_sales_order_from_original_sid(form_data, customer)
+				if sales_order is not None:
+					return get_ticket_details_message(sales_order)
+				return SUPPORT_SHOW_MORE_MESSAGE
 			case "btn_order_technician_assigned_continue":
 				return ""
 			case "btn_reach_out_continue":
