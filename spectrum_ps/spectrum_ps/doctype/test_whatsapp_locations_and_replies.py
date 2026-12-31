@@ -184,10 +184,16 @@ class TestWhatsAppQuotes(IntegrationTestCase):
 	def test_quote_of_a_photo_without_caption(self):
 		message = frappe._dict(text=None, message_type="Image", file="/x.jpg", owner="sam@x", bot=None)
 
-		def get_value(doctype, name, fields, as_dict=False):
+		real_get_value = frappe.db.get_value
+
+		def get_value(*args, **kwargs):
+			doctype = args[0] if args else kwargs.get("doctype")
 			if doctype == "Raven Message":
 				return message
-			return {"first_name": "Sam"}
+			if doctype == "User":
+				return {"first_name": "Sam"}
+			# Frappe loads DocType metadata through here too when it is not cached yet
+			return real_get_value(*args, **kwargs)
 
 		with patch.object(whatsapp_context.frappe.db, "get_value", side_effect=get_value):
 			self.assertEqual(whatsapp_context.whatsapp_quote_for_raven_message("RM-1"), "> Sam: 📷 Photo")
